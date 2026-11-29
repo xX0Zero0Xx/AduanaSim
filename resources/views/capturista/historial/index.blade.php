@@ -5,7 +5,7 @@
                 <div>
                     <span class="aduana-eyebrow aduana-eyebrow--muted">Historial</span>
                     <h3>Mis documentos</h3>
-                    <p>Consulta Pedimentos, Cove y Doda propios o de tu equipo.</p>
+                    <p>Consulta tus Pedimentos, COVE y DODA.</p>
                 </div>
                 <a href="{{ route('dashboard') }}" class="aduana-btn aduana-btn--ghost">Volver al Panel</a>
             </div>

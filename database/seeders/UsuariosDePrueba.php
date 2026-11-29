@@ -2,41 +2,37 @@
 
 namespace Database\Seeders;
 
-use Illuminate\Database\Console\Seeds\WithoutModelEvents;
+use App\Models\User;
 use Illuminate\Database\Seeder;
-use Illuminate\Support\Env;
-use Illuminate\Support\Facades\DB;
-use Nette\Utils\Process;
+use Illuminate\Support\Facades\Hash;
+use RuntimeException;
 
 class UsuariosDePrueba extends Seeder
 {
-    /**
-     * Run the database seeds.
-     */
+    public const DEFAULT_PASSWORD = 'Panecito123';
+
     public function run(): void
     {
-        DB::table('users')->insert([
-            'name' => 'Admin',
-            'email' => 'admin@AduanaSim.local',
-            'password' => bcrypt('Panecito123'),
-            //'password' => bcrypt(env('PASSWORD_ADMIN')),
-            'rol' => 'admin'
-        ]);
+        $this->firstOrCreateUser('admin@aduanasim.com', 'Administrador Global', 'admin');
+        $this->firstOrCreateUser('agente01@aduanasim.com', 'Agente 01', 'agente');
+        $this->firstOrCreateUser('agente02@aduanasim.com', 'Agente 02', 'agente');
+    }
 
-        DB::table('users')->insert([
-            'name' => 'agente',
-            'email' => 'agente@AduanaSim.local',
-            'password' => bcrypt('Panecito123'),
-            //'password' => bcrypt(env('PASSWORD_AGENTE')),
-            'rol' => 'agente'
-        ]);
+    private function firstOrCreateUser(string $email, string $name, string $role): void
+    {
+        $user = User::firstOrCreate(
+            ['email' => $email],
+            [
+                'name' => $name,
+                'password' => Hash::make(self::DEFAULT_PASSWORD),
+                'rol' => $role,
+                'activo' => true,
+                'email_verified_at' => now(),
+            ]
+        );
 
-        DB::table('users')->insert([
-            'name' => 'capturista',
-            'email' => 'capturista@AduanaSim.local',
-            'password' => bcrypt('Panecito123'),
-            //'password' => bcrypt(env('PASSWORD_CAPTURISTA')),
-            'rol' => 'capturista'
-        ]);
+        if ($user->rol !== $role) {
+            throw new RuntimeException("El correo {$email} ya existe con un rol diferente al esperado.");
+        }
     }
 }

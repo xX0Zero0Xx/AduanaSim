@@ -59,8 +59,6 @@
     <div class="aduana-notice">
         <span class="aduana-notice__icon">i</span>
         <div>
-            <strong>Trabajo en equipo</strong>
-            <p>Los documentos compartidos pueden ser consultados por los integrantes de tu equipo. Usa la pestaña <em>Mi equipo</em> o <a href="<?php echo e(route('capturista.equipo.index')); ?>" class="aduana-link">abre la vista de equipos</a>.</p>
         </div>
     </div>
 </section>

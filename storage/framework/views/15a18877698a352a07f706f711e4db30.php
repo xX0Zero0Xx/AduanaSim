@@ -23,7 +23,9 @@
 
                     <a href="<?php echo e(route('capturista.dodas.pdf', $doda)); ?>" class="aduana-btn" target="_blank">PDF Doda</a>
                     <?php if($doda->puedeEditarse()): ?>
+                    
                         <a href="<?php echo e(route('capturista.dodas.edit', $doda)); ?>" class="aduana-btn">Editar</a>
+
                     <?php endif; ?>
                     <?php if($doda->puedeEnviarse()): ?>
                         <form method="POST" action="<?php echo e(route('capturista.dodas.enviar', $doda)); ?>" onsubmit="return confirm('¿Enviar a validación?')">

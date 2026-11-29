@@ -45,6 +45,17 @@
                     <option value="cove" <?php if($tipo==='cove'): echo 'selected'; endif; ?>>Cove</option>
                     <option value="doda" <?php if($tipo==='doda'): echo 'selected'; endif; ?>>Doda</option>
                 </select>
+                <select name="capturista_id" class="aduana-input">
+                    <option value="">Todos los capturistas</option>
+                    <?php $__currentLoopData = $capturistas; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $capturista): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                        <option value="<?php echo e($capturista->id); ?>" <?php if((string) $capturistaId === (string) $capturista->id): echo 'selected'; endif; ?>>
+                            <?php echo e($capturista->name); ?>
+
+                        </option>
+                    <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
+                </select>
+                <input type="date" name="fecha_desde" value="<?php echo e($fechaDesde); ?>" class="aduana-input">
+                <input type="date" name="fecha_hasta" value="<?php echo e($fechaHasta); ?>" class="aduana-input">
                 <button class="aduana-btn" type="submit">Filtrar</button>
             </form>
 

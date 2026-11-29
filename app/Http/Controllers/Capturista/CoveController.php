@@ -4,9 +4,10 @@ namespace App\Http\Controllers\Capturista;
 
 use App\Http\Controllers\Controller;
 use App\Models\Cove;
+use App\Models\DocumentEvent;
 use App\Models\Pedimento;
-use Illuminate\Http\RedirectResponse;
 use Barryvdh\DomPDF\Facade\Pdf;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
@@ -20,7 +21,7 @@ class CoveController extends Controller
         $user = Auth::user();
 
         $coves = Cove::visiblesPara($user)
-            ->with(['user:id,name', 'pedimento:id,folio'])
+            ->with(['user:id,name', 'pedimento:id,folio', 'departamento:id,clave,nombre'])
             ->when($request->estatus, fn ($q, $e) => $q->where('estatus', $e))
             ->when($request->q, function ($q, $term) {
                 $q->where(function ($inner) use ($term) {
@@ -42,7 +43,6 @@ class CoveController extends Controller
 
         return view('capturista.coves.create', [
             'catalogos' => $this->catalogos(),
-            'equipos' => $user->equipos()->where('activo', true)->get(),
             'pedimentos' => Pedimento::visiblesPara($user)->whereIn('estatus', ['borrador', 'enviado', 'validado'])->orderByDesc('id')->limit(50)->get(['id', 'folio', 'nombre_operador']),
             'pedimento_id' => $request->integer('pedimento_id') ?: null,
         ]);
@@ -50,11 +50,13 @@ class CoveController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $data = $this->validateCove($request);
-        $facturas = $this->normalizeFacturas($request->input('facturas', []));
-        $mercancias = $this->normalizeMercancias($request->input('mercancias', []));
+        $send = $request->input('accion') === 'validar';
+        $data = $send ? $this->validateCoveForSubmission($request) : $this->validateCove($request);
+        $facturas = $this->normalizeFacturas((array) $request->input('facturas', []));
+        $mercancias = $this->normalizeMercancias((array) $request->input('mercancias', []));
 
-        $cove = DB::transaction(function () use ($data, $facturas, $mercancias) {
+        $user = Auth::user();
+        $cove = DB::transaction(function () use ($data, $facturas, $mercancias, $send, $user) {
             $valor = collect($facturas)->sum('valor');
             if ($valor <= 0) {
                 $valor = collect($mercancias)->sum('valor');
@@ -62,9 +64,13 @@ class CoveController extends Controller
 
             $cove = Cove::create([
                 ...$data,
-                'user_id' => Auth::id(),
+                'user_id' => $user->id,
+                'agente_id' => $user->agente_id,
+                'departamento_id' => $user->departamento_id,
                 'folio' => Cove::generarFolio(),
-                'estatus' => 'borrador',
+                'estatus' => $send ? 'enviado' : 'borrador',
+                'enviado_at' => $send ? now() : null,
+                'enviado_por' => $send ? $user->id : null,
                 'valor_total' => $valor,
             ]);
 
@@ -78,13 +84,23 @@ class CoveController extends Controller
                     'secuencia' => $i + 1,
                 ]);
             }
+            DocumentEvent::create([
+                'document_type' => 'cove',
+                'document_id' => $cove->id,
+                'user_id' => $user->id,
+                'action' => $send ? 'submitted' : 'created',
+                'from_status' => null,
+                'to_status' => $cove->estatus,
+            ]);
 
             return $cove;
         });
 
         return redirect()
             ->route('capturista.coves.show', $cove)
-            ->with('status', "COVE {$cove->folio} creado como borrador.");
+            ->with('status', $send
+                ? "COVE {$cove->folio} enviado a validación."
+                : "COVE {$cove->folio} creado como borrador.");
     }
 
     public function show(Cove $cove): View
@@ -110,7 +126,6 @@ class CoveController extends Controller
         return view('capturista.coves.edit', [
             'cove' => $cove,
             'catalogos' => $this->catalogos(),
-            'equipos' => $user->equipos()->where('activo', true)->get(),
             'pedimentos' => Pedimento::visiblesPara($user)->orderByDesc('id')->limit(50)->get(['id', 'folio', 'nombre_operador']),
         ]);
     }
@@ -123,11 +138,13 @@ class CoveController extends Controller
             return back()->with('error', 'Este COVE ya no puede editarse.');
         }
 
-        $data = $this->validateCove($request);
-        $facturas = $this->normalizeFacturas($request->input('facturas', []));
-        $mercancias = $this->normalizeMercancias($request->input('mercancias', []));
+        $send = $request->input('accion') === 'validar';
+        $data = $send ? $this->validateCoveForSubmission($request) : $this->validateCove($request);
+        $facturas = $this->normalizeFacturas((array) $request->input('facturas', []));
+        $mercancias = $this->normalizeMercancias((array) $request->input('mercancias', []));
 
-        DB::transaction(function () use ($cove, $data, $facturas, $mercancias) {
+        DB::transaction(function () use ($cove, $data, $facturas, $mercancias, $send) {
+            $previousStatus = $cove->estatus;
             $valor = collect($facturas)->sum('valor');
             if ($valor <= 0) {
                 $valor = collect($mercancias)->sum('valor');
@@ -137,6 +154,9 @@ class CoveController extends Controller
                 ...$data,
                 'valor_total' => $valor,
                 'observaciones_revision' => null,
+                'estatus' => $send ? 'enviado' : $cove->estatus,
+                'enviado_at' => $send ? now() : $cove->enviado_at,
+                'enviado_por' => $send ? Auth::id() : $cove->enviado_por,
             ]);
 
             $cove->facturas()->delete();
@@ -152,11 +172,19 @@ class CoveController extends Controller
                     'secuencia' => $i + 1,
                 ]);
             }
+            DocumentEvent::create([
+                'document_type' => 'cove',
+                'document_id' => $cove->id,
+                'user_id' => Auth::id(),
+                'action' => $send ? 'submitted' : 'updated',
+                'from_status' => $previousStatus,
+                'to_status' => $cove->estatus,
+            ]);
         });
 
         return redirect()
             ->route('capturista.coves.show', $cove)
-            ->with('status', 'COVE actualizado.');
+            ->with('status', $send ? 'COVE enviado a validación.' : 'COVE actualizado.');
     }
 
     public function destroy(Cove $cove): RedirectResponse
@@ -183,15 +211,33 @@ class CoveController extends Controller
             return back()->with('error', 'Este COVE no puede enviarse a validación.');
         }
 
-        $cove->update([
-            'estatus' => 'enviado',
-            'enviado_at' => now(),
-            'observaciones_revision' => null,
-        ]);
+        $missing = $this->missingRequiredCoveFields($cove);
+        if ($missing !== []) {
+            return back()->withErrors(['validacion' => 'Completa antes de enviar: '.implode(', ', $missing)]);
+        }
+        if ($cove->facturas()->count() === 0 && $cove->mercancias()->count() === 0) {
+            return back()->withErrors(['validacion' => 'Agrega al menos una factura o mercancía.']);
+        }
+
+        DB::transaction(function () use ($cove) {
+            $cove->update([
+                'estatus' => 'enviado',
+                'enviado_at' => now(),
+                'enviado_por' => Auth::id(),
+                'observaciones_revision' => null,
+            ]);
+            DocumentEvent::create([
+                'document_type' => 'cove',
+                'document_id' => $cove->id,
+                'user_id' => Auth::id(),
+                'action' => 'submitted',
+                'from_status' => 'borrador',
+                'to_status' => 'enviado',
+            ]);
+        });
 
         return back()->with('status', "COVE {$cove->folio} enviado a validación.");
     }
-
 
     public function pdf(Cove $cove): Response
     {
@@ -206,9 +252,8 @@ class CoveController extends Controller
 
     private function validateCove(Request $request): array
     {
-        return $request->validate([
+        $data = $request->validate([
             'pedimento_id' => ['nullable', 'exists:pedimentos,id'],
-            'equipo_id' => ['nullable', 'exists:equipos,id'],
             'emisor_rfc' => ['nullable', 'string', 'max:20'],
             'emisor_nombre' => ['nullable', 'string', 'max:255'],
             'destinatario_rfc' => ['nullable', 'string', 'max:20'],
@@ -216,6 +261,54 @@ class CoveController extends Controller
             'moneda_clave' => ['nullable', 'string', 'max:10'],
             'observaciones' => ['nullable', 'string', 'max:2000'],
         ]);
+
+        if (! blank($data['pedimento_id'] ?? null)) {
+            abort_unless(
+                Pedimento::visiblesPara(Auth::user())->whereKey($data['pedimento_id'])->exists(),
+                403,
+                'No puedes asociar un pedimento ajeno.'
+            );
+        }
+
+        return $data;
+    }
+
+    private function validateCoveForSubmission(Request $request): array
+    {
+        $data = $this->validateCove($request);
+        $required = $request->validate([
+            'emisor_rfc' => ['required', 'string', 'max:20'],
+            'emisor_nombre' => ['required', 'string', 'max:255'],
+            'destinatario_rfc' => ['required', 'string', 'max:20'],
+            'destinatario_nombre' => ['required', 'string', 'max:255'],
+            'moneda_clave' => ['required', 'string', 'max:10'],
+        ]);
+
+        $facturas = $this->normalizeFacturas((array) $request->input('facturas', []));
+        $mercancias = $this->normalizeMercancias((array) $request->input('mercancias', []));
+        abort_if($facturas === [] && $mercancias === [], 422, 'Agrega al menos una factura o mercancía.');
+
+        return array_merge($data, $required);
+    }
+
+    private function missingRequiredCoveFields(Cove $cove): array
+    {
+        $fields = [
+            'emisor_rfc' => 'RFC emisor',
+            'emisor_nombre' => 'Nombre emisor',
+            'destinatario_rfc' => 'RFC destinatario',
+            'destinatario_nombre' => 'Nombre destinatario',
+            'moneda_clave' => 'Moneda',
+        ];
+        $missing = [];
+
+        foreach ($fields as $field => $label) {
+            if (blank($cove->{$field})) {
+                $missing[] = $label;
+            }
+        }
+
+        return $missing;
     }
 
     private function normalizeFacturas(array $raw): array
@@ -234,7 +327,7 @@ class CoveController extends Controller
 
             $out[] = [
                 'numero_factura' => $numero ?: null,
-                'fecha_factura' => $row['fecha_factura'] ?: null,
+                'fecha_factura' => ($row['fecha_factura'] ?? null) ?: null,
                 'valor' => (float) ($row['valor'] ?? 0),
                 'moneda_clave' => trim((string) ($row['moneda_clave'] ?? '')) ?: null,
             ];

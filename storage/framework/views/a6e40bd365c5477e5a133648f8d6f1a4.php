@@ -29,7 +29,7 @@
         </section>
         <section class="aduana-public-features">
             <article><div><h2>Documentación</h2><p>Práctica de pedimentos tradicionales y simplificados, Cove y Doda.</p></div></article>
-            <article><div><h2>Colaboración</h2><p>Trabajo académico en equipos y seguimiento de documentos compartidos.</p></div></article>
+            <article><div><h2>Organización</h2><p>Departamentos, capturistas y seguimiento documental por Agente.</p></div></article>
             <article><div><h2>Validación</h2><p>Revisión de ejercicios con observaciones y retroalimentación.</p></div></article>
         </section>
         <div class="aduana-public-disclaimer"><strong>Entorno de simulación.</strong> Los documentos y códigos generados en AduanaSim son representaciones académicas sin valor jurídico y no sustituyen los trámites ni documentos oficiales.</div>

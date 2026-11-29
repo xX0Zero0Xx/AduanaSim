@@ -92,15 +92,6 @@ async function lookupPedimentoForDoda() {
         <label>Placa / identificación</label>
         <input type="text" name="placa_o_identificacion" class="aduana-input" value="{{ old('placa_o_identificacion', $doda->placa_o_identificacion ?? '') }}">
     </div>
-    <div class="aduana-field">
-        <label>Equipo</label>
-        <select name="equipo_id" class="aduana-input">
-            <option value="">Sin equipo</option>
-            @foreach ($equipos as $eq)
-                <option value="{{ $eq->id }}" @selected(old('equipo_id', $doda->equipo_id ?? '') == $eq->id)>{{ $eq->nombre }}</option>
-            @endforeach
-        </select>
-    </div>
     <div class="aduana-field aduana-field--full">
         <label>Observaciones</label>
         <textarea name="observaciones" class="aduana-input" rows="2">{{ old('observaciones', $doda->observaciones ?? '') }}</textarea>

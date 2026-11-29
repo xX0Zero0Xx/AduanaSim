@@ -104,15 +104,6 @@ async function lookupPedimentoForCove() {
         </select>
     </div>
     <div class="aduana-field">
-        <label>Equipo</label>
-        <select name="equipo_id" class="aduana-input">
-            <option value="">Sin equipo</option>
-            <?php $__currentLoopData = $equipos; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $eq): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
-                <option value="<?php echo e($eq->id); ?>" <?php if(old('equipo_id', $cove->equipo_id ?? '') == $eq->id): echo 'selected'; endif; ?>><?php echo e($eq->nombre); ?></option>
-            <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
-        </select>
-    </div>
-    <div class="aduana-field">
         <label>RFC emisor</label>
         <input type="text" name="emisor_rfc" class="aduana-input" value="<?php echo e(old('emisor_rfc', $cove->emisor_rfc ?? '')); ?>">
     </div>

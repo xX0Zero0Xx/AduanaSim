@@ -19,21 +19,20 @@
 
         'agente' => [
             'nombre' => 'Centro de validación',
-            'descripcion' => 'Revisa documentos, registra observaciones y administra los equipos de trabajo.',
+            'descripcion' => 'Revisa documentos, registra observaciones y administra departamentos y capturistas.',
             'tabs' => [
                 ['id' => 'inicio', 'label' => 'Resumen', 'icon' => '⌂'],
                 ['id' => 'pendientes', 'label' => 'Por revisar', 'icon' => '◷'],
                 //['id' => 'validados', 'label' => 'Estatus de validación', 'icon' => '✓'],
                 ['id' => 'usuarios', 'label' => 'Usuarios', 'icon' => '♙'],
                 ['id' => 'historial', 'label' => 'Historial', 'icon' => '▤'],
-                ['id' => 'equipos', 'label' => 'Equipos', 'icon' => '♧'],
                 //['id' => 'perfil', 'label' => 'Mi perfil', 'icon' => '◎'],
             ],
         ],
 
         'capturista' => [
             'nombre' => 'Área de captura',
-            'descripcion' => 'Elabora documentos aduaneros, trabaja con tu equipo y envía tus ejercicios a validación.',
+            'descripcion' => 'Elabora documentos aduaneros y envía tus ejercicios a validación.',
             'tabs' => [
                 ['id' => 'inicio', 'label' => 'Resumen', 'icon' => '⌂'],
                 ['id' => 'pedimentos', 'label' => 'Pedimentos', 'icon' => '▤'],
@@ -41,7 +40,6 @@
                 ['id' => 'doda', 'label' => 'DODA', 'icon' => '▦'],
                 ['id' => 'modulo-ia', 'label' => 'Módulo IA', 'icon' => '✧'],
                 ['id' => 'historial', 'label' => 'Mis documentos', 'icon' => '◷'],
-                //['id' => 'equipo', 'label' => 'Mi equipo', 'icon' => '♧'],
             ],
         ],
     ];
@@ -218,12 +216,6 @@
                             'mode' => 'historial_inline',
                             'bandeja' => null,
                         ],
-                        'equipos' => [
-                            'title' => 'Equipos',
-                            'desc' => 'Crea un nuevo equipo de trabajo o consulta los equipos existentes.',
-                            'mode' => 'equipos_menu',
-                            'bandeja' => null,
-                        ],
                     ] as $key => $data)
                         <div
                             x-cloak
@@ -243,21 +235,7 @@
                                     </div>
                                 </div>
 
-                                @if ($data['mode'] === 'equipos_menu')
-                                    <div class="aduana-choice-grid">
-                                        <a href="{{ route('agente.equipos.create') }}" class="aduana-choice-card" style="text-decoration:none;color:inherit">
-                                            <h4>Crear equipo</h4>
-                                            <p>Abre la vista para registrar un equipo nuevo y ver un listado breve de los equipos existentes.</p>
-                                            <span class="aduana-status">Disponible</span>
-                                        </a>
-
-                                        <a href="{{ route('agente.equipos.index') }}" class="aduana-choice-card" style="text-decoration:none;color:inherit">
-                                            <h4>Ver equipos</h4>
-                                            <p>Consulta todos los equipos agrupados y entra a administrar sus integrantes.</p>
-                                            <span class="aduana-status">Disponible</span>
-                                        </a>
-                                    </div>
-                                @elseif ($data['mode'] === 'historial_inline')
+                                @if ($data['mode'] === 'historial_inline')
                                     @php $hist = $agentHistorial ?? collect(); @endphp
                                     @if ($hist->isEmpty())
                                         <div class="aduana-empty-state">
@@ -351,13 +329,8 @@
         ],
         'historial' => [
             'Mis documentos',
-            'Consulta tus documentos y los documentos compartidos por tus equipos.',
+            'Consulta tus documentos y su estado de revisión.',
             'folder-clock'
-        ],
-        'equipo' => [
-            'Mi equipo de trabajo',
-            'Consulta los integrantes y documentos compartidos con tu equipo.',
-            'users-round'
         ],
     ] as $key => $data)
 
@@ -450,7 +423,7 @@
                         <div>
                             <span class="aduana-eyebrow aduana-eyebrow--muted">Historial</span>
                             <h3>Mis documentos</h3>
-                            <p>Vista unificada de pedimentos, COVE y DODA (propios o de tu equipo).</p>
+                            <p>Vista unificada de tus pedimentos, COVE y DODA.</p>
                         </div>
                     </div>
 
@@ -487,66 +460,6 @@
                                     @endforeach
                                 </tbody>
                             </table>
-                        </div>
-                    @endif
-                </div>
-
-            @elseif ($key === 'equipo')
-                <div class="aduana-module-view">
-                    <div class="aduana-module-view__heading">
-                        <div>
-                            <span class="aduana-eyebrow aduana-eyebrow--muted">Colaboración</span>
-                            <h3>Mi equipo</h3>
-                            <p>Integrantes y documentos compartidos con tu equipo de trabajo.</p>
-                        </div>
-                    </div>
-
-                    @php
-                        $listaEquipos = $equipos ?? collect();
-                        $statsEq = $statsPorEquipo ?? [];
-                    @endphp
-
-                    @if ($listaEquipos->isEmpty())
-                        <div class="aduana-empty-state">
-                            <div class="aduana-empty-state__icon">♧</div>
-                            <strong>Sin equipo asignado</strong>
-                            <p>Un administrador o agente puede asignarte a un equipo de trabajo.</p>
-                        </div>
-                    @else
-                        <div class="aduana-module-grid">
-                            @foreach ($listaEquipos as $equipo)
-                                <article class="aduana-module-card">
-                                    <div class="aduana-module-card__icon aduana-module-card__icon--navy">♧</div>
-                                    <span class="aduana-module-card__kicker">{{ $equipo->pivot->rol_en_equipo ?? 'miembro' }}</span>
-                                    <h4>{{ $equipo->nombre }}</h4>
-                                    <p>{{ $equipo->descripcion ?: 'Sin descripción' }}</p>
-                                    <div class="aduana-stat-grid aduana-stat-grid--three mt-3">
-                                        <div class="aduana-stat-card">
-                                            <span class="aduana-stat-card__label">Pedimentos</span>
-                                            <strong>{{ $statsEq[$equipo->id]['pedimentos'] ?? 0 }}</strong>
-                                        </div>
-                                        <div class="aduana-stat-card">
-                                            <span class="aduana-stat-card__label">COVE</span>
-                                            <strong>{{ $statsEq[$equipo->id]['coves'] ?? 0 }}</strong>
-                                        </div>
-                                        <div class="aduana-stat-card">
-                                            <span class="aduana-stat-card__label">DODA</span>
-                                            <strong>{{ $statsEq[$equipo->id]['dodas'] ?? 0 }}</strong>
-                                        </div>
-                                    </div>
-                                    <div class="mt-4">
-                                        <strong class="text-sm">Integrantes</strong>
-                                        <ul class="aduana-simple-list mt-2">
-                                            @foreach ($equipo->users as $member)
-                                                <li>
-                                                    {{ $member->name }}
-                                                    <small class="text-slate-500">· {{ $member->rol }} @if(!$member->activo) (suspendido) @endif</small>
-                                                </li>
-                                            @endforeach
-                                        </ul>
-                                    </div>
-                                </article>
-                            @endforeach
                         </div>
                     @endif
                 </div>

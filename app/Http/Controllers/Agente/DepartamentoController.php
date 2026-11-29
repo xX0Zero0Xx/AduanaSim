@@ -7,7 +7,6 @@ use App\Models\Departamento;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\View\View;
 
 class DepartamentoController extends Controller
 {
@@ -28,6 +27,7 @@ class DepartamentoController extends Controller
             'descripcion' => $data['descripcion'] ?? null,
             'activo' => true,
             'created_by' => Auth::id(),
+            'agente_id' => Auth::user()->isAdmin() ? null : Auth::id(),
         ]);
 
         return back()->with('status', "Departamento {$data['clave']} creado.");
@@ -35,6 +35,8 @@ class DepartamentoController extends Controller
 
     public function update(Request $request, Departamento $departamento): RedirectResponse
     {
+        $actor = Auth::user();
+        abort_unless($actor->isAdmin() || $departamento->agente_id === $actor->id, 403);
         $data = $request->validate([
             'nombre' => ['required', 'string', 'max:120'],
             'descripcion' => ['nullable', 'string', 'max:500'],

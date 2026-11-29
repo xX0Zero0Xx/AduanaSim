@@ -35,6 +35,16 @@
                     <option value="cove" @selected($tipo==='cove')>Cove</option>
                     <option value="doda" @selected($tipo==='doda')>Doda</option>
                 </select>
+                <select name="capturista_id" class="aduana-input">
+                    <option value="">Todos los capturistas</option>
+                    @foreach ($capturistas as $capturista)
+                        <option value="{{ $capturista->id }}" @selected((string) $capturistaId === (string) $capturista->id)>
+                            {{ $capturista->name }}
+                        </option>
+                    @endforeach
+                </select>
+                <input type="date" name="fecha_desde" value="{{ $fechaDesde }}" class="aduana-input">
+                <input type="date" name="fecha_hasta" value="{{ $fechaHasta }}" class="aduana-input">
                 <button class="aduana-btn" type="submit">Filtrar</button>
             </form>
 
