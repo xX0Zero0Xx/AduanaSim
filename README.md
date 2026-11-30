@@ -46,3 +46,7 @@ php artisan migrate:fresh --seed
 # ejecutar script npm para correr el programa con vite
 npm run serve
 ```
+
+---
+
+## Mas cosas
