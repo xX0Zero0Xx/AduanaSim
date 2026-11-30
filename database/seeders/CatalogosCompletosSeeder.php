@@ -30,17 +30,33 @@ class CatalogosCompletosSeeder extends Seeder
     private function insert(string $table, array $rows): void
     {
         $now = now();
-        $data = collect($rows)->map(function ($row) use ($now) {
-            return array_merge($row, [
+        $identityColumns = match ($table) {
+            'cat_paises' => ['clave_saai_m3'],
+            'cat_restricciones' => ['secretaria', 'clave'],
+            default => ['clave'],
+        };
+
+        foreach ($rows as $row) {
+            $identity = array_intersect_key($row, array_flip($identityColumns));
+            $existing = DB::table($table)->where($identity)->exists();
+
+            if ($existing) {
+                $values = array_diff_key($row, $identity);
+                unset($values['activo']);
+                DB::table($table)->where($identity)->update([
+                    ...$values,
+                    'updated_at' => $now,
+                ]);
+
+                continue;
+            }
+
+            DB::table($table)->insert([
+                ...$row,
                 'activo' => true,
                 'created_at' => $now,
                 'updated_at' => $now,
             ]);
-        })->toArray();
-
-        // Insertar en chunks para evitar límites de MySQL
-        foreach (array_chunk($data, 200) as $chunk) {
-            DB::table($table)->insert($chunk);
         }
     }
 
