@@ -103,15 +103,6 @@ async function lookupPedimentoForCove() {
         </select>
     </div>
     <div class="aduana-field">
-        <label>Equipo</label>
-        <select name="equipo_id" class="aduana-input">
-            <option value="">Sin equipo</option>
-            @foreach ($equipos as $eq)
-                <option value="{{ $eq->id }}" @selected(old('equipo_id', $cove->equipo_id ?? '') == $eq->id)>{{ $eq->nombre }}</option>
-            @endforeach
-        </select>
-    </div>
-    <div class="aduana-field">
         <label>RFC emisor</label>
         <input type="text" name="emisor_rfc" class="aduana-input" value="{{ old('emisor_rfc', $cove->emisor_rfc ?? '') }}">
     </div>

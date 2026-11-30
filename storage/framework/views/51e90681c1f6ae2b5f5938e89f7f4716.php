@@ -21,14 +21,14 @@
     <div class="aduana-form-grid">
         <div class="aduana-field">
             <label>Tipo de formato</label>
-            <select name="tipo" class="aduana-input" required>
+            <select name="tipo" class="aduana-input">
                 <option value="tradicional" <?php if($v('tipo','tradicional')==='tradicional'): echo 'selected'; endif; ?>>Tradicional (completo)</option>
                 <option value="simplificado" <?php if($v('tipo')==='simplificado'): echo 'selected'; endif; ?>>Simplificado</option>
             </select>
         </div>
         <div class="aduana-field">
             <label>T. operación</label>
-            <select name="tipo_operacion" class="aduana-input" required>
+            <select name="tipo_operacion" class="aduana-input">
                 <option value="importacion" <?php if($v('tipo_operacion','importacion')==='importacion'): echo 'selected'; endif; ?>>Importación</option>
                 <option value="exportacion" <?php if($v('tipo_operacion')==='exportacion'): echo 'selected'; endif; ?>>Exportación</option>
             </select>
@@ -84,15 +84,6 @@
         <div class="aduana-field">
             <label>Patente</label>
             <input type="text" name="patente" class="aduana-input" value="<?php echo e($v('patente')); ?>" maxlength="20">
-        </div>
-        <div class="aduana-field">
-            <label>Equipo (opcional)</label>
-            <select name="equipo_id" class="aduana-input">
-                <option value="">Sin equipo</option>
-                <?php $__currentLoopData = $equipos; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $eq): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
-                    <option value="<?php echo e($eq->id); ?>" <?php if($v('equipo_id')==$eq->id): echo 'selected'; endif; ?>><?php echo e($eq->nombre); ?></option>
-                <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
-            </select>
         </div>
     </div>
 </div>

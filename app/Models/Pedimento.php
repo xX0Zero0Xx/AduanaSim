@@ -11,20 +11,65 @@ use Illuminate\Database\Eloquent\Relations\HasMany;
 class Pedimento extends Model
 {
     protected $fillable = [
-        'user_id', 'equipo_id', 'folio', 'tipo', 'tipo_operacion',
-        'destino_clave', 'tipo_cambio', 'peso_bruto',
-        'aduana_clave', 'seccion_aduanera', 'clave_pedimento', 'regimen_clave', 'patente',
-        'rfc_operador', 'nombre_operador', 'curp_operador', 'domicilio_operador',
-        'medio_transporte_clave', 'medio_entrada_clave', 'medio_arribo_clave', 'medio_salida_clave',
-        'pais_origen_clave', 'pais_destino_clave', 'moneda_clave', 'incoterm_clave',
-        'valor_comercial', 'valor_aduana', 'valor_dolares', 'precio_pagado',
-        'val_seguros', 'seguros', 'fletes', 'embalajes', 'otros_incrementables',
-        'codigo_aceptacion', 'codigo_barras_pedimento', 'marcas_bultos', 'total_bultos',
-        'proveedor_id_fiscal', 'proveedor_nombre', 'proveedor_domicilio', 'vinculacion',
-        'cfdi_numero', 'cfdi_fecha', 'cfdi_valor_moneda', 'cfdi_factor_moneda', 'cfdi_valor_dolares',
-        'agente_nombre', 'agente_rfc', 'agente_curp', 'agente_patente',
-        'observaciones', 'observaciones_revision',
-        'estatus', 'enviado_at', 'validado_at', 'revisado_por',
+        'user_id',
+        'folio',
+        'tipo',
+        'tipo_operacion',
+        'destino_clave',
+        'tipo_cambio',
+        'peso_bruto',
+        'aduana_clave',
+        'seccion_aduanera',
+        'clave_pedimento',
+        'regimen_clave',
+        'patente',
+        'rfc_operador',
+        'nombre_operador',
+        'curp_operador',
+        'domicilio_operador',
+        'medio_transporte_clave',
+        'medio_entrada_clave',
+        'medio_arribo_clave',
+        'medio_salida_clave',
+        'pais_origen_clave',
+        'pais_destino_clave',
+        'moneda_clave',
+        'incoterm_clave',
+        'valor_comercial',
+        'valor_aduana',
+        'valor_dolares',
+        'precio_pagado',
+        'val_seguros',
+        'seguros',
+        'fletes',
+        'embalajes',
+        'otros_incrementables',
+        'codigo_aceptacion',
+        'codigo_barras_pedimento',
+        'marcas_bultos',
+        'total_bultos',
+        'proveedor_id_fiscal',
+        'proveedor_nombre',
+        'proveedor_domicilio',
+        'vinculacion',
+        'cfdi_numero',
+        'cfdi_fecha',
+        'cfdi_valor_moneda',
+        'cfdi_factor_moneda',
+        'cfdi_valor_dolares',
+        'agente_nombre',
+        'agente_rfc',
+        'agente_curp',
+        'agente_patente',
+        'observaciones',
+        'observaciones_revision',
+        'estatus',
+        'enviado_at',
+        'validado_at',
+        'revisado_por',
+        'agente_id',
+        'departamento_id',
+        'enviado_por',
     ];
 
     protected function casts(): array
@@ -55,14 +100,14 @@ class Pedimento extends Model
         return $this->belongsTo(User::class);
     }
 
-    public function equipo(): BelongsTo
-    {
-        return $this->belongsTo(Equipo::class);
-    }
-
     public function revisor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'revisado_por');
+    }
+
+    public function departamento(): BelongsTo
+    {
+        return $this->belongsTo(Departamento::class);
     }
 
     public function partidas(): HasMany
@@ -82,18 +127,15 @@ class Pedimento extends Model
 
     public function scopeVisiblesPara(Builder $query, User $user): Builder
     {
-        if ($user->isAdmin() || $user->isAgente()) {
+        if ($user->isAdmin()) {
             return $query;
         }
 
-        $equipoIds = $user->equipos()->pluck('equipos.id');
+        if ($user->isAgente()) {
+            return $query->where('agente_id', $user->id);
+        }
 
-        return $query->where(function (Builder $q) use ($user, $equipoIds) {
-            $q->where('user_id', $user->id);
-            if ($equipoIds->isNotEmpty()) {
-                $q->orWhereIn('equipo_id', $equipoIds);
-            }
-        });
+        return $query->where('user_id', $user->id);
     }
 
     public function puedeEditarse(): bool
@@ -127,7 +169,7 @@ class Pedimento extends Model
     {
         $prefijo = $tipo === 'simplificado' ? 'PS' : 'PT';
 
-        return $prefijo . '-' . now()->format('ymd') . '-' . strtoupper(substr(uniqid(), -5));
+        return $prefijo.'-'.now()->format('ymd').'-'.strtoupper(substr(uniqid(), -5));
     }
 
     /** Datos útiles para autollenar COVE / DODA */

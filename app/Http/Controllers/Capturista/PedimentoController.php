@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Capturista;
 
 use App\Http\Controllers\Controller;
+use App\Models\DocumentEvent;
 use App\Models\Pedimento;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
@@ -19,7 +20,7 @@ class PedimentoController extends Controller
         $user = Auth::user();
 
         $pedimentos = Pedimento::visiblesPara($user)
-            ->with(['user:id,name', 'equipo:id,nombre'])
+            ->with(['user:id,name', 'departamento:id,clave,nombre'])
             ->when($request->estatus, fn ($q, $e) => $q->where('estatus', $e))
             ->when($request->q, function ($q, $term) {
                 $q->where(function ($inner) use ($term) {
@@ -39,21 +40,26 @@ class PedimentoController extends Controller
     {
         return view('capturista.pedimentos.create', [
             'catalogos' => $this->catalogos(),
-            'equipos' => Auth::user()->equipos()->where('activo', true)->get(),
         ]);
     }
 
     public function store(Request $request): RedirectResponse
     {
-        $data = $this->validatePedimento($request);
-        $partidas = $this->normalizePartidas($request->input('partidas', []));
+        $send = $request->input('accion') === 'validar';
+        $data = $send ? $this->validatePedimentoForSubmission($request) : $this->validatePedimentoDraft($request);
+        $partidas = $this->normalizePartidas((array) $request->input('partidas', []));
+        $user = Auth::user();
 
-        $pedimento = DB::transaction(function () use ($data, $partidas) {
+        $pedimento = DB::transaction(function () use ($data, $partidas, $send, $user) {
             $pedimento = Pedimento::create([
                 ...$data,
-                'user_id' => Auth::id(),
+                'user_id' => $user->id,
+                'agente_id' => $user->agente_id,
+                'departamento_id' => $user->departamento_id,
                 'folio' => Pedimento::generarFolio($data['tipo'] ?? 'tradicional'),
-                'estatus' => 'borrador',
+                'estatus' => $send ? 'enviado' : 'borrador',
+                'enviado_at' => $send ? now() : null,
+                'enviado_por' => $send ? $user->id : null,
                 'valor_comercial' => collect($partidas)->sum('valor_comercial') ?: ($data['valor_comercial'] ?? 0),
                 'valor_aduana' => collect($partidas)->sum('valor_aduana') ?: ($data['valor_aduana'] ?? 0),
             ]);
@@ -62,18 +68,29 @@ class PedimentoController extends Controller
                 $pedimento->partidas()->create([...$partida, 'secuencia' => $i + 1]);
             }
 
+            DocumentEvent::create([
+                'document_type' => 'pedimento',
+                'document_id' => $pedimento->id,
+                'user_id' => $user->id,
+                'action' => $send ? 'submitted' : 'created',
+                'from_status' => null,
+                'to_status' => $pedimento->estatus,
+            ]);
+
             return $pedimento;
         });
 
         return redirect()
             ->route('capturista.pedimentos.show', $pedimento)
-            ->with('status', "Pedimento {$pedimento->folio} creado como borrador.");
+            ->with('status', $send
+                ? "Pedimento {$pedimento->folio} enviado a validación."
+                : "Pedimento {$pedimento->folio} creado como borrador.");
     }
 
     public function show(Pedimento $pedimento): View
     {
         $this->authorizeVisible($pedimento);
-        $pedimento->load(['partidas', 'user:id,name', 'equipo:id,nombre', 'revisor:id,name']);
+        $pedimento->load(['partidas', 'user:id,name', 'departamento:id,clave,nombre', 'revisor:id,name']);
 
         return view('capturista.pedimentos.show', compact('pedimento'));
     }
@@ -93,7 +110,6 @@ class PedimentoController extends Controller
         return view('capturista.pedimentos.edit', [
             'pedimento' => $pedimento,
             'catalogos' => $this->catalogos(),
-            'equipos' => Auth::user()->equipos()->where('activo', true)->get(),
         ]);
     }
 
@@ -107,26 +123,42 @@ class PedimentoController extends Controller
                 ->with('error', 'Este pedimento ya no puede editarse.');
         }
 
-        $data = $this->validatePedimento($request);
-        $partidas = $this->normalizePartidas($request->input('partidas', []));
+        $send = $request->input('accion') === 'validar';
+        $data = $send ? $this->validatePedimentoForSubmission($request) : $this->validatePedimentoDraft($request);
+        $partidas = $this->normalizePartidas((array) $request->input('partidas', []));
 
-        DB::transaction(function () use ($pedimento, $data, $partidas) {
+        DB::transaction(function () use ($pedimento, $data, $partidas, $send) {
+            $previousStatus = $pedimento->estatus;
             $pedimento->update([
                 ...$data,
                 'valor_comercial' => collect($partidas)->sum('valor_comercial') ?: ($data['valor_comercial'] ?? 0),
                 'valor_aduana' => collect($partidas)->sum('valor_aduana') ?: ($data['valor_aduana'] ?? 0),
                 'observaciones_revision' => null,
+                'estatus' => $send ? 'enviado' : $pedimento->estatus,
+                'enviado_at' => $send ? now() : $pedimento->enviado_at,
+                'enviado_por' => $send ? Auth::id() : $pedimento->enviado_por,
             ]);
 
             $pedimento->partidas()->delete();
             foreach ($partidas as $i => $partida) {
                 $pedimento->partidas()->create([...$partida, 'secuencia' => $i + 1]);
             }
+
+            DocumentEvent::create([
+                'document_type' => 'pedimento',
+                'document_id' => $pedimento->id,
+                'user_id' => Auth::id(),
+                'action' => $send ? 'submitted' : 'updated',
+                'from_status' => $previousStatus,
+                'to_status' => $pedimento->estatus,
+            ]);
         });
 
         return redirect()
             ->route('capturista.pedimentos.show', $pedimento)
-            ->with('status', 'Pedimento actualizado.');
+            ->with('status', $send
+                ? 'Pedimento enviado a validación.'
+                : 'Pedimento actualizado.');
     }
 
     public function destroy(Pedimento $pedimento): RedirectResponse
@@ -154,14 +186,30 @@ class PedimentoController extends Controller
         }
 
         if ($pedimento->partidas()->count() === 0) {
-            return back()->with('error', 'Agrega al menos una partida antes de enviar.');
+            return back()->withErrors(['validacion' => 'Agrega al menos una partida antes de enviar.']);
+        }
+        $missing = $this->missingRequiredPedimentoFields($pedimento);
+        if ($missing !== []) {
+            return back()->withErrors(['validacion' => 'Completa antes de enviar: '.implode(', ', $missing)]);
         }
 
-        $pedimento->update([
-            'estatus' => 'enviado',
-            'enviado_at' => now(),
-            'observaciones_revision' => null,
-        ]);
+        DB::transaction(function () use ($pedimento) {
+            $pedimento->update([
+                'estatus' => 'enviado',
+                'enviado_at' => now(),
+                'enviado_por' => Auth::id(),
+                'observaciones_revision' => null,
+            ]);
+
+            DocumentEvent::create([
+                'document_type' => 'pedimento',
+                'document_id' => $pedimento->id,
+                'user_id' => Auth::id(),
+                'action' => 'submitted',
+                'from_status' => 'borrador',
+                'to_status' => 'enviado',
+            ]);
+        });
 
         return back()->with('status', "Pedimento {$pedimento->folio} enviado a validación.");
     }
@@ -205,11 +253,11 @@ class PedimentoController extends Controller
         ]);
     }
 
-    private function validatePedimento(Request $request): array
+    private function validatePedimentoDraft(Request $request): array
     {
-        return $request->validate([
-            'tipo' => ['required', 'in:tradicional,simplificado'],
-            'tipo_operacion' => ['required', 'in:importacion,exportacion'],
+        $data = $request->validate([
+            'tipo' => ['nullable', 'in:tradicional,simplificado'],
+            'tipo_operacion' => ['nullable', 'in:importacion,exportacion'],
             'destino_clave' => ['nullable', 'string', 'max:10'],
             'tipo_cambio' => ['nullable', 'numeric'],
             'peso_bruto' => ['nullable', 'numeric'],
@@ -256,9 +304,75 @@ class PedimentoController extends Controller
             'agente_rfc' => ['nullable', 'string', 'max:20'],
             'agente_curp' => ['nullable', 'string', 'max:20'],
             'agente_patente' => ['nullable', 'string', 'max:20'],
-            'equipo_id' => ['nullable', 'exists:equipos,id'],
             'observaciones' => ['nullable', 'string', 'max:5000'],
         ]);
+
+        foreach ([
+            'tipo' => 'tradicional',
+            'tipo_operacion' => 'importacion',
+            'valor_comercial' => 0,
+            'valor_aduana' => 0,
+            'valor_dolares' => 0,
+            'precio_pagado' => 0,
+            'val_seguros' => 0,
+            'seguros' => 0,
+            'fletes' => 0,
+            'embalajes' => 0,
+            'otros_incrementables' => 0,
+        ] as $field => $default) {
+            if (array_key_exists($field, $data) && $data[$field] === null) {
+                $data[$field] = $default;
+            }
+        }
+
+        return $data;
+    }
+
+    private function validatePedimentoForSubmission(Request $request): array
+    {
+        $data = $this->validatePedimentoDraft($request);
+
+        $request->merge([
+            'tipo' => $request->input('tipo', 'tradicional'),
+            'tipo_operacion' => $request->input('tipo_operacion', 'importacion'),
+        ]);
+
+        $required = $request->validate([
+            'tipo' => ['required', 'in:tradicional,simplificado'],
+            'tipo_operacion' => ['required', 'in:importacion,exportacion'],
+            'aduana_clave' => ['required', 'string', 'max:10'],
+            'patente' => ['required', 'string', 'max:20'],
+            'rfc_operador' => ['required', 'string', 'max:20'],
+            'nombre_operador' => ['required', 'string', 'max:255'],
+            'medio_transporte_clave' => ['required', 'string', 'max:10'],
+            'moneda_clave' => ['required', 'string', 'max:10'],
+        ]);
+
+        $partidas = $this->normalizePartidas((array) $request->input('partidas', []));
+        abort_if($partidas === [], 422, 'Agrega al menos una partida antes de enviar.');
+
+        return array_merge($data, $required);
+    }
+
+    private function missingRequiredPedimentoFields(Pedimento $pedimento): array
+    {
+        $fields = [
+            'aduana_clave' => 'Aduana',
+            'patente' => 'Patente',
+            'rfc_operador' => 'RFC del operador',
+            'nombre_operador' => 'Nombre del operador',
+            'medio_transporte_clave' => 'Medio de transporte',
+            'moneda_clave' => 'Moneda',
+        ];
+        $missing = [];
+
+        foreach ($fields as $field => $label) {
+            if (blank($pedimento->{$field})) {
+                $missing[] = $label;
+            }
+        }
+
+        return $missing;
     }
 
     private function normalizePartidas(array $raw): array
@@ -323,13 +437,14 @@ class PedimentoController extends Controller
         foreach ($tables as $key => [$table, $code, $label]) {
             if (! DB::getSchemaBuilder()->hasTable($table)) {
                 $out[$key] = collect();
+
                 continue;
             }
 
             $out[$key] = DB::table($table)
                 ->where('activo', true)
                 ->orderBy($label)
-                ->get([$code . ' as clave', $label . ' as nombre']);
+                ->get([$code.' as clave', $label.' as nombre']);
         }
 
         return $out;

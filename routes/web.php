@@ -1,23 +1,21 @@
 <?php
 
+use App\Http\Controllers\Agente\DepartamentoController;
+use App\Http\Controllers\Agente\RevisionController;
+use App\Http\Controllers\Agente\UsuarioController;
 use App\Http\Controllers\Capturista\CoveController;
 use App\Http\Controllers\Capturista\DodaController;
-use App\Http\Controllers\Capturista\EquipoController;
 use App\Http\Controllers\Capturista\HistorialController;
 use App\Http\Controllers\Capturista\PedimentoController;
-use App\Http\Controllers\Agente\RevisionController;
-use App\Http\Controllers\Agente\EquipoGestionController;
-use App\Http\Controllers\Agente\UsuarioController;
-use App\Http\Controllers\Agente\DepartamentoController;
 use App\Http\Controllers\ProfileController;
 use App\Http\Controllers\UserController;
 use App\Models\Cove;
+use App\Models\Departamento;
 use App\Models\Doda;
 use App\Models\Pedimento;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Facades\Schema;
 
 Route::get('/', function () {
     return view('welcome');
@@ -30,8 +28,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         $stats = null;
         $historialItems = collect();
-        $equipos = collect();
-        $statsPorEquipo = [];
 
         if ($user->isCapturista()) {
             $stats = [
@@ -80,42 +76,23 @@ Route::middleware(['auth', 'verified'])->group(function () {
                     'extra' => $doc->transporte_identificacion ?? null,
                 ]);
             });
-            $historialItems = $historialItems->sortByDesc(fn($i) => $i['fecha'])->values();
+            $historialItems = $historialItems->sortByDesc(fn ($i) => $i['fecha'])->values();
 
-            // Equipos del capturista (misma pestaña del panel)
-            if (method_exists($user, 'equipos')) {
-                $equipos = $user->equipos()
-                    ->where('equipos.activo', true)
-                    ->with(['users' => function ($q) {
-                        $q->select('users.id', 'users.name', 'users.email', 'users.rol', 'users.activo')
-                            ->orderBy('users.name');
-                    }])
-                    ->get();
-
-                foreach ($equipos as $equipo) {
-                    $statsPorEquipo[$equipo->id] = [
-                        'pedimentos' => Pedimento::where('equipo_id', $equipo->id)->count(),
-                        'coves' => Cove::where('equipo_id', $equipo->id)->count(),
-                        'dodas' => Doda::where('equipo_id', $equipo->id)->count(),
-                    ];
-                }
-            }
         }
-
 
         $agentHistorial = collect();
         $agentDepartamentos = collect();
         if ($user->isAgente() || $user->isAdmin()) {
             $agentStats = [
-                'pendientes' => Pedimento::where('estatus', 'enviado')->count()
-                    + Cove::where('estatus', 'enviado')->count()
-                    + Doda::where('estatus', 'enviado')->count(),
-                'validados' => Pedimento::where('estatus', 'validado')->count()
-                    + Cove::where('estatus', 'validado')->count()
-                    + Doda::where('estatus', 'validado')->count(),
-                'devueltos' => Pedimento::where('estatus', 'devuelto')->count()
-                    + Cove::where('estatus', 'devuelto')->count()
-                    + Doda::where('estatus', 'devuelto')->count(),
+                'pendientes' => Pedimento::visiblesPara($user)->where('estatus', 'enviado')->count()
+                    + Cove::visiblesPara($user)->where('estatus', 'enviado')->count()
+                    + Doda::visiblesPara($user)->where('estatus', 'enviado')->count(),
+                'validados' => Pedimento::visiblesPara($user)->where('estatus', 'validado')->count()
+                    + Cove::visiblesPara($user)->where('estatus', 'validado')->count()
+                    + Doda::visiblesPara($user)->where('estatus', 'validado')->count(),
+                'devueltos' => Pedimento::visiblesPara($user)->where('estatus', 'devuelto')->count()
+                    + Cove::visiblesPara($user)->where('estatus', 'devuelto')->count()
+                    + Doda::visiblesPara($user)->where('estatus', 'devuelto')->count(),
             ];
 
             // Historial rápido (solo validado / devuelto) para la pestaña del panel
@@ -134,14 +111,17 @@ Route::middleware(['auth', 'verified'])->group(function () {
                     ]);
                 }
             };
-            $userWith = method_exists(User::class, 'departamento') && \Schema::hasColumn('users', 'departamento_id')
+            $userWith = method_exists(User::class, 'departamento') && Schema::hasColumn('users', 'departamento_id')
                 ? ['user.departamento']
                 : ['user'];
-            $pushHist(Pedimento::with($userWith)->whereIn('estatus', ['validado', 'devuelto'])->latest()->limit(30)->get(), 'Pedimento', 'pedimento');
-            $pushHist(Cove::with($userWith)->whereIn('estatus', ['validado', 'devuelto'])->latest()->limit(30)->get(), 'COVE', 'cove');
-            $pushHist(Doda::with($userWith)->whereIn('estatus', ['validado', 'devuelto'])->latest()->limit(30)->get(), 'DODA', 'doda');
-            $agentHistorial = $agentHistorial->sortByDesc(fn($i) => $i['fecha'])->values()->take(40);
-            $agentDepartamentos = \App\Models\Departamento::where('activo', true)->orderBy('clave')->get();
+            $pushHist(Pedimento::visiblesPara($user)->with($userWith)->whereIn('estatus', ['validado', 'devuelto'])->latest()->limit(30)->get(), 'Pedimento', 'pedimento');
+            $pushHist(Cove::visiblesPara($user)->with($userWith)->whereIn('estatus', ['validado', 'devuelto'])->latest()->limit(30)->get(), 'COVE', 'cove');
+            $pushHist(Doda::visiblesPara($user)->with($userWith)->whereIn('estatus', ['validado', 'devuelto'])->latest()->limit(30)->get(), 'DODA', 'doda');
+            $agentHistorial = $agentHistorial->sortByDesc(fn ($i) => $i['fecha'])->values()->take(40);
+            $agentDepartamentos = Departamento::where('activo', true)
+                ->when(! $user->isAdmin(), fn ($q) => $q->where('agente_id', $user->id))
+                ->orderBy('clave')
+                ->get();
         } else {
             $agentStats = null;
         }
@@ -151,8 +131,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
             'registeredUserCount' => $user->isAdmin() ? User::query()->count() : null,
             'stats' => $stats,
             'historialItems' => $historialItems,
-            'equipos' => $equipos,
-            'statsPorEquipo' => $statsPorEquipo,
             'agentStats' => $agentStats ?? null,
             'agentHistorial' => $agentHistorial ?? collect(),
             'agentDepartamentos' => $agentDepartamentos ?? collect(),
@@ -172,13 +150,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::delete('/usuarios/{usuario}', [UserController::class, 'destroy'])->name('usuarios.destroy');
     });
 
-
-    // Agente — revisión y equipos
+    // Agente — revisión y organización
     Route::middleware('role:agente,admin')->prefix('agente')->name('agente.')->group(function () {
         Route::get('/revisiones/{bandeja}', [RevisionController::class, 'index'])
             ->whereIn('bandeja', ['pendientes', 'validados', 'devueltos', 'historial'])
             ->name('revisiones.index');
-        Route::get('/revisiones', fn() => redirect()->route('agente.revisiones.index', 'pendientes'));
+        Route::get('/revisiones', fn () => redirect()->route('agente.revisiones.index', 'pendientes'));
         Route::get('/documento/{tipo}/{id}', [RevisionController::class, 'show'])
             ->whereIn('tipo', ['pedimento', 'cove', 'doda'])
             ->name('revisiones.show');
@@ -188,15 +165,6 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('/documento/{tipo}/{id}/devolver', [RevisionController::class, 'devolver'])
             ->whereIn('tipo', ['pedimento', 'cove', 'doda'])
             ->name('revisiones.devolver');
-
-        Route::get('/equipos', [EquipoGestionController::class, 'index'])->name('equipos.index');
-        Route::get('/equipos/crear', [EquipoGestionController::class, 'create'])->name('equipos.create');
-        Route::post('/equipos', [EquipoGestionController::class, 'store'])->name('equipos.store');
-        Route::get('/equipos/{equipo}', [EquipoGestionController::class, 'show'])->name('equipos.show');
-        Route::put('/equipos/{equipo}', [EquipoGestionController::class, 'update'])->name('equipos.update');
-        Route::delete('/equipos/{equipo}', [EquipoGestionController::class, 'destroy'])->name('equipos.destroy');
-        Route::post('/equipos/{equipo}/miembros', [EquipoGestionController::class, 'attachMember'])->name('equipos.attach');
-        Route::delete('/equipos/{equipo}/miembros/{user}', [EquipoGestionController::class, 'detachMember'])->name('equipos.detach');
 
         // Usuarios capturista + departamentos
         Route::get('/usuarios', [UsuarioController::class, 'index'])->name('usuarios.index');
@@ -209,7 +177,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
     });
 
     // Capturista (+ admin/agente para supervisión)
-    Route::middleware('role:capturista,admin,agente')->prefix('capturista')->name('capturista.')->group(function () {
+    Route::middleware('role:capturista,admin')->prefix('capturista')->name('capturista.')->group(function () {
         Route::get('pedimentos/lookup', [PedimentoController::class, 'lookup'])->name('pedimentos.lookup');
         Route::resource('pedimentos', PedimentoController::class);
         Route::post('pedimentos/{pedimento}/enviar', [PedimentoController::class, 'enviar'])->name('pedimentos.enviar');
@@ -224,8 +192,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::post('dodas/{doda}/enviar', [DodaController::class, 'enviar'])->name('dodas.enviar');
 
         Route::get('historial', [HistorialController::class, 'index'])->name('historial.index');
-        Route::get('equipo', [EquipoController::class, 'index'])->name('equipo.index');
     });
 });
 
-require __DIR__ . '/auth.php';
+require __DIR__.'/auth.php';

@@ -5,11 +5,14 @@ namespace App\Http\Controllers\Agente;
 use App\Http\Controllers\Controller;
 use App\Models\Cove;
 use App\Models\Departamento;
+use App\Models\DocumentEvent;
 use App\Models\Doda;
 use App\Models\Pedimento;
+use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
 
 class RevisionController extends Controller
@@ -28,9 +31,27 @@ class RevisionController extends Controller
         $estatus = $map[$bandeja];
         $tipo = $request->get('tipo', 'todos');
         $departamentoId = $request->get('departamento_id');
+        $capturistaId = $request->integer('capturista_id') ?: null;
+        $fechaDesde = $request->date('fecha_desde');
+        $fechaHasta = $request->date('fecha_hasta');
 
-        $items = $this->collectDocuments($estatus, $tipo, $departamentoId, $bandeja === 'historial' ? 120 : 80);
-        $departamentos = Departamento::where('activo', true)->orderBy('clave')->get();
+        $items = $this->collectDocuments(
+            $estatus,
+            $tipo,
+            $departamentoId,
+            $bandeja === 'historial' ? 120 : 80,
+            $capturistaId,
+            $fechaDesde,
+            $fechaHasta,
+        );
+        $departamentos = Departamento::where('activo', true)
+            ->when(! Auth::user()->isAdmin(), fn ($q) => $q->where('agente_id', Auth::id()))
+            ->orderBy('clave')
+            ->get();
+        $capturistas = User::where('rol', 'capturista')
+            ->when(! Auth::user()->isAdmin(), fn ($q) => $q->where('agente_id', Auth::id()))
+            ->orderBy('name')
+            ->get(['id', 'name']);
 
         $titulos = [
             'pendientes' => 'Por revisar',
@@ -47,6 +68,10 @@ class RevisionController extends Controller
             'estatusFiltro' => $estatus,
             'departamentos' => $departamentos,
             'departamentoId' => $departamentoId,
+            'capturistas' => $capturistas,
+            'capturistaId' => $capturistaId,
+            'fechaDesde' => $fechaDesde?->format('Y-m-d'),
+            'fechaHasta' => $fechaHasta?->format('Y-m-d'),
         ]);
     }
 
@@ -73,13 +98,26 @@ class RevisionController extends Controller
     {
         $doc = $this->resolve($tipo, $id);
         abort_unless($doc->estatus === 'enviado', 422, 'Solo se pueden validar documentos en estatus enviado.');
+        $previousStatus = $doc->estatus;
 
-        $doc->update([
-            'estatus' => 'validado',
-            'validado_at' => now(),
-            'revisado_por' => Auth::id(),
-            'observaciones_revision' => $request->input('observaciones_revision'),
-        ]);
+        DB::transaction(function () use ($doc, $request, $previousStatus) {
+            $doc->update([
+                'estatus' => 'validado',
+                'validado_at' => now(),
+                'revisado_por' => Auth::id(),
+                'observaciones_revision' => $request->input('observaciones_revision'),
+            ]);
+
+            DocumentEvent::create([
+                'document_type' => $doc instanceof Pedimento ? 'pedimento' : ($doc instanceof Cove ? 'cove' : 'doda'),
+                'document_id' => $doc->id,
+                'user_id' => Auth::id(),
+                'action' => 'approved',
+                'from_status' => $previousStatus,
+                'to_status' => 'validado',
+                'observations' => $request->input('observaciones_revision'),
+            ]);
+        });
 
         return redirect()
             ->route('agente.revisiones.index', 'validados')
@@ -96,22 +134,43 @@ class RevisionController extends Controller
 
         $doc = $this->resolve($tipo, $id);
         abort_unless(in_array($doc->estatus, ['enviado', 'validado'], true), 422, 'No se puede devolver este documento.');
+        $previousStatus = $doc->estatus;
 
-        $doc->update([
-            'estatus' => 'devuelto',
-            'validado_at' => null,
-            'revisado_por' => Auth::id(),
-            'observaciones_revision' => $data['observaciones_revision'],
-        ]);
+        DB::transaction(function () use ($doc, $data, $previousStatus) {
+            $doc->update([
+                'estatus' => 'devuelto',
+                'validado_at' => null,
+                'revisado_por' => Auth::id(),
+                'observaciones_revision' => $data['observaciones_revision'],
+            ]);
+
+            DocumentEvent::create([
+                'document_type' => $doc instanceof Pedimento ? 'pedimento' : ($doc instanceof Cove ? 'cove' : 'doda'),
+                'document_id' => $doc->id,
+                'user_id' => Auth::id(),
+                'action' => 'returned',
+                'from_status' => $previousStatus,
+                'to_status' => 'devuelto',
+                'observations' => $data['observaciones_revision'],
+            ]);
+        });
 
         return redirect()
             ->route('agente.revisiones.index', 'pendientes')
             ->with('status', ucfirst($tipo)." {$doc->folio} devuelto con observaciones.");
     }
 
-    private function collectDocuments(?string $estatus, string $tipo, $departamentoId, int $limit)
-    {
+    private function collectDocuments(
+        ?string $estatus,
+        string $tipo,
+        $departamentoId,
+        int $limit,
+        ?int $capturistaId = null,
+        $fechaDesde = null,
+        $fechaHasta = null,
+    ) {
         $items = collect();
+        $actor = Auth::user();
 
         $userFilter = function ($q) use ($departamentoId) {
             $q->with('departamento');
@@ -159,6 +218,20 @@ class RevisionController extends Controller
             if ($departamentoId) {
                 $q->whereHas('user', fn ($u) => $u->where('departamento_id', $departamentoId));
             }
+            if ($capturistaId) {
+                $q->where('user_id', $capturistaId);
+            }
+            if ($fechaDesde) {
+                $q->whereDate('created_at', '>=', $fechaDesde);
+            }
+            if ($fechaHasta) {
+                $q->whereDate('created_at', '<=', $fechaHasta);
+            }
+            $q->where(function ($q) use ($actor) {
+                if (! $actor->isAdmin()) {
+                    $q->where('agente_id', $actor->id);
+                }
+            });
             $push($q->limit($queryLimit)->get(), 'Pedimento', 'pedimento');
         }
 
@@ -172,6 +245,20 @@ class RevisionController extends Controller
             if ($departamentoId) {
                 $q->whereHas('user', fn ($u) => $u->where('departamento_id', $departamentoId));
             }
+            if ($capturistaId) {
+                $q->where('user_id', $capturistaId);
+            }
+            if ($fechaDesde) {
+                $q->whereDate('created_at', '>=', $fechaDesde);
+            }
+            if ($fechaHasta) {
+                $q->whereDate('created_at', '<=', $fechaHasta);
+            }
+            $q->where(function ($q) use ($actor) {
+                if (! $actor->isAdmin()) {
+                    $q->where('agente_id', $actor->id);
+                }
+            });
             $push($q->limit($queryLimit)->get(), 'COVE', 'cove');
         }
 
@@ -185,6 +272,20 @@ class RevisionController extends Controller
             if ($departamentoId) {
                 $q->whereHas('user', fn ($u) => $u->where('departamento_id', $departamentoId));
             }
+            if ($capturistaId) {
+                $q->where('user_id', $capturistaId);
+            }
+            if ($fechaDesde) {
+                $q->whereDate('created_at', '>=', $fechaDesde);
+            }
+            if ($fechaHasta) {
+                $q->whereDate('created_at', '<=', $fechaHasta);
+            }
+            $q->where(function ($q) use ($actor) {
+                if (! $actor->isAdmin()) {
+                    $q->where('agente_id', $actor->id);
+                }
+            });
             $push($q->limit($queryLimit)->get(), 'DODA', 'doda');
         }
 
@@ -193,11 +294,14 @@ class RevisionController extends Controller
 
     private function resolve(string $tipo, int $id)
     {
-        return match ($tipo) {
-            'pedimento' => Pedimento::findOrFail($id),
-            'cove' => Cove::findOrFail($id),
-            'doda' => Doda::findOrFail($id),
+        $actor = Auth::user();
+        $query = match ($tipo) {
+            'pedimento' => Pedimento::visiblesPara($actor),
+            'cove' => Cove::visiblesPara($actor),
+            'doda' => Doda::visiblesPara($actor),
             default => abort(404),
         };
+
+        return $query->findOrFail($id);
     }
 }

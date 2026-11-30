@@ -19,7 +19,8 @@
                 @csrf
                 @include('capturista.pedimentos._form')
                 <div class="aduana-form-actions">
-                    <button type="submit" class="aduana-btn aduana-btn--primary">Guardar borrador</button>
+                    <button type="submit" name="accion" value="borrador" class="aduana-btn aduana-btn--primary">Guardar borrador</button>
+                    <button type="submit" name="accion" value="validar" class="aduana-btn aduana-btn--primary">Mandar a validar</button>
                     <a href="{{ route('dashboard', ['tab' => 'pedimentos']) }}" class="aduana-btn aduana-btn--ghost inline-flex items-center">Cancelar</a>
                 </div>
             </form>

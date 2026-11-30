@@ -11,7 +11,6 @@ class Doda extends Model
 {
     protected $fillable = [
         'user_id',
-        'equipo_id',
         'folio',
         'aduana_clave',
         'patente',
@@ -27,6 +26,9 @@ class Doda extends Model
         'enviado_at',
         'validado_at',
         'revisado_por',
+        'agente_id',
+        'departamento_id',
+        'enviado_por',
     ];
 
     protected function casts(): array
@@ -43,14 +45,14 @@ class Doda extends Model
         return $this->belongsTo(User::class);
     }
 
-    public function equipo(): BelongsTo
-    {
-        return $this->belongsTo(Equipo::class);
-    }
-
     public function revisor(): BelongsTo
     {
         return $this->belongsTo(User::class, 'revisado_por');
+    }
+
+    public function departamento(): BelongsTo
+    {
+        return $this->belongsTo(Departamento::class);
     }
 
     public function pedimentos(): BelongsToMany
@@ -60,19 +62,15 @@ class Doda extends Model
 
     public function scopeVisiblesPara(Builder $query, User $user): Builder
     {
-        if ($user->isAdmin() || $user->isAgente()) {
+        if ($user->isAdmin()) {
             return $query;
         }
 
-        $equipoIds = $user->equipos()->pluck('equipos.id');
+        if ($user->isAgente()) {
+            return $query->where('agente_id', $user->id);
+        }
 
-        return $query->where(function (Builder $q) use ($user, $equipoIds) {
-            $q->where('user_id', $user->id);
-
-            if ($equipoIds->isNotEmpty()) {
-                $q->orWhereIn('equipo_id', $equipoIds);
-            }
-        });
+        return $query->where('user_id', $user->id);
     }
 
     public function puedeEditarse(): bool
@@ -98,7 +96,7 @@ class Doda extends Model
 
     public static function generarFolio(): string
     {
-        return 'DO-' . now()->format('ymd') . '-' . strtoupper(substr(uniqid(), -5));
+        return 'DO-'.now()->format('ymd').'-'.strtoupper(substr(uniqid(), -5));
     }
 
     public function regenerarCadenas(): void
@@ -114,7 +112,7 @@ class Doda extends Model
         ]);
 
         $this->cadena_qr = $payload;
-        $this->codigo_barras = preg_replace('/[^A-Z0-9]/', '', strtoupper($this->folio . ($this->patente ?? '')));
+        $this->codigo_barras = preg_replace('/[^A-Z0-9]/', '', strtoupper($this->folio.($this->patente ?? '')));
         $this->save();
     }
 }

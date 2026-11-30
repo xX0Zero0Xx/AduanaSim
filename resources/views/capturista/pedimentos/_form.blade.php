@@ -21,14 +21,14 @@
     <div class="aduana-form-grid">
         <div class="aduana-field">
             <label>Tipo de formato</label>
-            <select name="tipo" class="aduana-input" required>
+            <select name="tipo" class="aduana-input">
                 <option value="tradicional" @selected($v('tipo','tradicional')==='tradicional')>Tradicional (completo)</option>
                 <option value="simplificado" @selected($v('tipo')==='simplificado')>Simplificado</option>
             </select>
         </div>
         <div class="aduana-field">
             <label>T. operación</label>
-            <select name="tipo_operacion" class="aduana-input" required>
+            <select name="tipo_operacion" class="aduana-input">
                 <option value="importacion" @selected($v('tipo_operacion','importacion')==='importacion')>Importación</option>
                 <option value="exportacion" @selected($v('tipo_operacion')==='exportacion')>Exportación</option>
             </select>
@@ -84,15 +84,6 @@
         <div class="aduana-field">
             <label>Patente</label>
             <input type="text" name="patente" class="aduana-input" value="{{ $v('patente') }}" maxlength="20">
-        </div>
-        <div class="aduana-field">
-            <label>Equipo (opcional)</label>
-            <select name="equipo_id" class="aduana-input">
-                <option value="">Sin equipo</option>
-                @foreach ($equipos as $eq)
-                    <option value="{{ $eq->id }}" @selected($v('equipo_id')==$eq->id)>{{ $eq->nombre }}</option>
-                @endforeach
-            </select>
         </div>
     </div>
 </div>

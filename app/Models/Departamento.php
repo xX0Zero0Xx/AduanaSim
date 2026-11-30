@@ -14,6 +14,7 @@ class Departamento extends Model
         'descripcion',
         'activo',
         'created_by',
+        'agente_id',
     ];
 
     protected function casts(): array
@@ -36,6 +37,11 @@ class Departamento extends Model
     public function creador(): BelongsTo
     {
         return $this->belongsTo(User::class, 'created_by');
+    }
+
+    public function agente(): BelongsTo
+    {
+        return $this->belongsTo(User::class, 'agente_id');
     }
 
     public function etiqueta(): string

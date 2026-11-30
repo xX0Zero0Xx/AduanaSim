@@ -3,7 +3,7 @@
         <div>
             <span class="aduana-eyebrow aduana-eyebrow--muted">VISTA GENERAL · AGENTE</span>
             <h3>Panel de revisión y validación</h3>
-            <p>Selecciona un departamento en cada apartado para filtrar documentos, usuarios o equipos.</p>
+            <p>Selecciona un departamento en cada apartado para filtrar documentos y usuarios.</p>
         </div>
     </div>
 
@@ -56,13 +56,6 @@
             <h4>Historial</h4>
             <p>Vista rápida en el panel (sin salir).</p>
             <button type="button" class="aduana-text-action" @click="tab = 'historial'">Ver historial <span>→</span></button>
-        </article>
-        <article class="aduana-module-card">
-            <div class="aduana-module-card__icon aduana-module-card__icon--navy">♧</div>
-            <span class="aduana-module-card__kicker">COLABORACIÓN</span>
-            <h4>Equipos</h4>
-            <p>Filtra equipos por departamento de sus miembros.</p>
-            <button type="button" class="aduana-text-action" @click="tab = 'equipos'">Elegir departamento <span>→</span></button>
         </article>
     </div>
 </section>

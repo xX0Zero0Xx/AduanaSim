@@ -16,7 +16,8 @@
                 @method('PUT')
                 @include('capturista.pedimentos._form')
                 <div class="aduana-form-actions">
-                    <button type="submit" class="aduana-btn aduana-btn--primary">Guardar cambios</button>
+                    <button type="submit" name="accion" value="borrador" class="aduana-btn aduana-btn--primary">Guardar borrador</button>
+                    <button type="submit" name="accion" value="validar" class="aduana-btn aduana-btn--primary">Mandar a validar</button>
                     <a href="{{ route('capturista.pedimentos.show', $pedimento) }}" class="aduana-btn aduana-btn--ghost">Cancelar</a>
                 </div>
             </form>
