@@ -3,10 +3,13 @@
 namespace App\Http\Controllers\Capturista;
 
 use App\Http\Controllers\Controller;
+use App\Models\DocumentEvent;
 use App\Models\Doda;
 use App\Models\Pedimento;
+use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\Response;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\DB;
 use Illuminate\View\View;
@@ -18,7 +21,7 @@ class DodaController extends Controller
         $user = Auth::user();
 
         $dodas = Doda::visiblesPara($user)
-            ->with(['user:id,name', 'pedimentos:id,folio'])
+            ->with(['user:id,name', 'departamento:id,clave,nombre', 'pedimentos:id,folio'])
             ->when($request->estatus, fn ($q, $e) => $q->where('estatus', $e))
             ->when($request->q, fn ($q, $term) => $q->where('folio', 'like', "%{$term}%"))
             ->latest()
@@ -34,7 +37,6 @@ class DodaController extends Controller
 
         return view('capturista.dodas.create', [
             'catalogos' => $this->catalogos(),
-            'equipos' => $user->equipos()->where('activo', true)->get(),
             'pedimentos' => Pedimento::visiblesPara($user)
                 ->whereIn('estatus', ['borrador', 'enviado', 'validado'])
                 ->orderByDesc('id')
@@ -45,26 +47,42 @@ class DodaController extends Controller
 
     public function store(Request $request): RedirectResponse
     {
-        $data = $this->validateDoda($request);
-        $pedimentoIds = $request->input('pedimento_ids', []);
+        $send = $request->input('accion') === 'validar';
+        $data = $send ? $this->validateDodaForSubmission($request) : $this->validateDoda($request);
+        $pedimentoIds = (array) $request->input('pedimento_ids', []);
 
-        $doda = DB::transaction(function () use ($data, $pedimentoIds) {
+        $user = Auth::user();
+        $doda = DB::transaction(function () use ($data, $pedimentoIds, $send, $user) {
             $doda = Doda::create([
                 ...$data,
-                'user_id' => Auth::id(),
+                'user_id' => $user->id,
+                'agente_id' => $user->agente_id,
+                'departamento_id' => $user->departamento_id,
                 'folio' => Doda::generarFolio(),
-                'estatus' => 'borrador',
+                'estatus' => $send ? 'enviado' : 'borrador',
+                'enviado_at' => $send ? now() : null,
+                'enviado_por' => $send ? $user->id : null,
             ]);
 
             $doda->pedimentos()->sync(array_filter($pedimentoIds));
             $doda->regenerarCadenas();
+            DocumentEvent::create([
+                'document_type' => 'doda',
+                'document_id' => $doda->id,
+                'user_id' => $user->id,
+                'action' => $send ? 'submitted' : 'created',
+                'from_status' => null,
+                'to_status' => $doda->estatus,
+            ]);
 
             return $doda;
         });
 
         return redirect()
             ->route('capturista.dodas.show', $doda)
-            ->with('status', "DODA {$doda->folio} creado como borrador.");
+            ->with('status', $send
+                ? "DODA {$doda->folio} enviado a validación."
+                : "DODA {$doda->folio} creado como borrador.");
     }
 
     public function show(Doda $doda): View
@@ -90,7 +108,6 @@ class DodaController extends Controller
         return view('capturista.dodas.edit', [
             'doda' => $doda,
             'catalogos' => $this->catalogos(),
-            'equipos' => $user->equipos()->where('activo', true)->get(),
             'pedimentos' => Pedimento::visiblesPara($user)->orderByDesc('id')->limit(80)->get(['id', 'folio', 'nombre_operador', 'estatus']),
         ]);
     }
@@ -103,21 +120,34 @@ class DodaController extends Controller
             return back()->with('error', 'Este DODA ya no puede editarse.');
         }
 
-        $data = $this->validateDoda($request);
-        $pedimentoIds = $request->input('pedimento_ids', []);
+        $send = $request->input('accion') === 'validar';
+        $data = $send ? $this->validateDodaForSubmission($request) : $this->validateDoda($request);
+        $pedimentoIds = (array) $request->input('pedimento_ids', []);
 
-        DB::transaction(function () use ($doda, $data, $pedimentoIds) {
+        DB::transaction(function () use ($doda, $data, $pedimentoIds, $send) {
+            $previousStatus = $doda->estatus;
             $doda->update([
                 ...$data,
                 'observaciones_revision' => null,
+                'estatus' => $send ? 'enviado' : $doda->estatus,
+                'enviado_at' => $send ? now() : $doda->enviado_at,
+                'enviado_por' => $send ? Auth::id() : $doda->enviado_por,
             ]);
             $doda->pedimentos()->sync(array_filter($pedimentoIds));
             $doda->regenerarCadenas();
+            DocumentEvent::create([
+                'document_type' => 'doda',
+                'document_id' => $doda->id,
+                'user_id' => Auth::id(),
+                'action' => $send ? 'submitted' : 'updated',
+                'from_status' => $previousStatus,
+                'to_status' => $doda->estatus,
+            ]);
         });
 
         return redirect()
             ->route('capturista.dodas.show', $doda)
-            ->with('status', 'DODA actualizado.');
+            ->with('status', $send ? 'DODA enviado a validación.' : 'DODA actualizado.');
     }
 
     public function destroy(Doda $doda): RedirectResponse
@@ -146,22 +176,47 @@ class DodaController extends Controller
         }
 
         if ($doda->pedimentos()->count() === 0) {
-            return back()->with('error', 'Asocia al menos un pedimento antes de enviar.');
+            return back()->withErrors(['validacion' => 'Asocia al menos un pedimento antes de enviar.']);
+        }
+        $missing = $this->missingRequiredDodaFields($doda);
+        if ($missing !== []) {
+            return back()->withErrors(['validacion' => 'Completa antes de enviar: '.implode(', ', $missing)]);
         }
 
-        $doda->update([
-            'estatus' => 'enviado',
-            'enviado_at' => now(),
-            'observaciones_revision' => null,
-        ]);
+        DB::transaction(function () use ($doda) {
+            $doda->update([
+                'estatus' => 'enviado',
+                'enviado_at' => now(),
+                'enviado_por' => Auth::id(),
+                'observaciones_revision' => null,
+            ]);
+            DocumentEvent::create([
+                'document_type' => 'doda',
+                'document_id' => $doda->id,
+                'user_id' => Auth::id(),
+                'action' => 'submitted',
+                'from_status' => 'borrador',
+                'to_status' => 'enviado',
+            ]);
+        });
 
         return back()->with('status', "DODA {$doda->folio} enviado a validación.");
     }
 
+    public function pdf(Doda $doda): Response
+    {
+        $this->authorizeVisible($doda);
+        $doda->load(['pedimentos', 'user']);
+
+        $pdf = Pdf::loadView('pdf.doda', ['doda' => $doda])
+            ->setPaper('letter', 'portrait');
+
+        return $pdf->stream("doda-{$doda->folio}.pdf");
+    }
+
     private function validateDoda(Request $request): array
     {
-        return $request->validate([
-            'equipo_id' => ['nullable', 'exists:equipos,id'],
+        $data = $request->validate([
             'aduana_clave' => ['nullable', 'string', 'max:10'],
             'patente' => ['nullable', 'string', 'max:20'],
             'numero_operacion' => ['nullable', 'string', 'max:40'],
@@ -172,6 +227,56 @@ class DodaController extends Controller
             'pedimento_ids' => ['nullable', 'array'],
             'pedimento_ids.*' => ['integer', 'exists:pedimentos,id'],
         ]);
+
+        $pedimentoIds = array_filter((array) ($data['pedimento_ids'] ?? []));
+        if ($pedimentoIds !== []) {
+            $ownedCount = Pedimento::visiblesPara(Auth::user())->whereIn('id', $pedimentoIds)->count();
+            abort_unless($ownedCount === count(array_unique($pedimentoIds)), 403, 'Solo puedes asociar tus propios pedimentos.');
+        }
+
+        return $data;
+    }
+
+    private function validateDodaForSubmission(Request $request): array
+    {
+        $data = $this->validateDoda($request);
+        $required = $request->validate([
+            'aduana_clave' => ['required', 'string', 'max:10'],
+            'patente' => ['required', 'string', 'max:20'],
+            'numero_operacion' => ['required', 'string', 'max:40'],
+            'fecha_operacion' => ['required', 'date'],
+            'medio_transporte_clave' => ['required', 'string', 'max:10'],
+            'placa_o_identificacion' => ['required', 'string', 'max:80'],
+            'pedimento_ids' => ['required', 'array', 'min:1'],
+            'pedimento_ids.*' => ['integer', 'exists:pedimentos,id'],
+        ]);
+
+        $pedimentoIds = $request->input('pedimento_ids', []);
+        $ownedCount = Pedimento::visiblesPara(Auth::user())->whereIn('id', $pedimentoIds)->count();
+        abort_unless($ownedCount === count(array_unique($pedimentoIds)), 403, 'Solo puedes asociar tus propios pedimentos.');
+
+        return array_merge($data, $required);
+    }
+
+    private function missingRequiredDodaFields(Doda $doda): array
+    {
+        $fields = [
+            'aduana_clave' => 'Aduana',
+            'patente' => 'Patente',
+            'numero_operacion' => 'Número de operación',
+            'fecha_operacion' => 'Fecha de operación',
+            'medio_transporte_clave' => 'Medio de transporte',
+            'placa_o_identificacion' => 'Placa o identificación',
+        ];
+        $missing = [];
+
+        foreach ($fields as $field => $label) {
+            if (blank($doda->{$field})) {
+                $missing[] = $label;
+            }
+        }
+
+        return $missing;
     }
 
     private function catalogos(): array

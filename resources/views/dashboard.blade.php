@@ -1,4 +1,3 @@
-
 @php
     $rol = in_array($user->rol ?? null, ['admin', 'agente', 'capturista'], true)
         ? $user->rol
@@ -14,36 +13,33 @@
                 ['id' => 'modulos', 'label' => 'Módulos', 'icon' => '▦'],
                 ['id' => 'catalogos', 'label' => 'Catálogos', 'icon' => '▤'],
                 ['id' => 'auditoria', 'label' => 'Actividad', 'icon' => '◷'],
-                ['id' => 'perfil', 'label' => 'Mi perfil', 'icon' => '◎'],
+                //['id' => 'perfil', 'label' => 'Mi perfil', 'icon' => '◎'],
             ],
         ],
 
         'agente' => [
             'nombre' => 'Centro de validación',
-            'descripcion' => 'Revisa documentos, registra observaciones y administra los equipos de trabajo.',
+            'descripcion' => 'Revisa documentos, registra observaciones y administra departamentos y capturistas.',
             'tabs' => [
                 ['id' => 'inicio', 'label' => 'Resumen', 'icon' => '⌂'],
                 ['id' => 'pendientes', 'label' => 'Por revisar', 'icon' => '◷'],
-                ['id' => 'validados', 'label' => 'Validados', 'icon' => '✓'],
-                ['id' => 'devueltos', 'label' => 'No validados', 'icon' => '↶'],
+                //['id' => 'validados', 'label' => 'Estatus de validación', 'icon' => '✓'],
+                ['id' => 'usuarios', 'label' => 'Usuarios', 'icon' => '♙'],
                 ['id' => 'historial', 'label' => 'Historial', 'icon' => '▤'],
-                ['id' => 'equipos', 'label' => 'Equipos', 'icon' => '♧'],
-                ['id' => 'perfil', 'label' => 'Mi perfil', 'icon' => '◎'],
+                //['id' => 'perfil', 'label' => 'Mi perfil', 'icon' => '◎'],
             ],
         ],
 
         'capturista' => [
             'nombre' => 'Área de captura',
-            'descripcion' => 'Elabora documentos aduaneros, trabaja con tu equipo y envía tus ejercicios a validación.',
+            'descripcion' => 'Elabora documentos aduaneros y envía tus ejercicios a validación.',
             'tabs' => [
                 ['id' => 'inicio', 'label' => 'Resumen', 'icon' => '⌂'],
-                ['id' => 'pedimentos', 'label' => 'Pedimento', 'icon' => '▤'],
-                ['id' => 'cove', 'label' => 'Cove', 'icon' => '▧'],
-                ['id' => 'doda', 'label' => 'Doda', 'icon' => '▦'],
+                ['id' => 'pedimentos', 'label' => 'Pedimentos', 'icon' => '▤'],
+                ['id' => 'cove', 'label' => 'COVE', 'icon' => '▧'],
+                ['id' => 'doda', 'label' => 'DODA', 'icon' => '▦'],
                 ['id' => 'modulo-ia', 'label' => 'Módulo IA', 'icon' => '✧'],
                 ['id' => 'historial', 'label' => 'Mis documentos', 'icon' => '◷'],
-                ['id' => 'equipo', 'label' => 'Mi equipo', 'icon' => '♧'],
-                ['id' => 'perfil', 'label' => 'Mi perfil', 'icon' => '◎'],
             ],
         ],
     ];
@@ -52,7 +48,14 @@
 @endphp
 
 <x-app-layout>
-    <div class="aduana-dashboard" x-data="{ tab: 'inicio' }">
+    @php
+        $tabInicial = request('tab', 'inicio');
+        $tabsValidas = collect($panel['tabs'])->pluck('id')->all();
+        if (! in_array($tabInicial, $tabsValidas, true)) {
+            $tabInicial = 'inicio';
+        }
+    @endphp
+    <div class="aduana-dashboard" x-data="{ tab: '{{ $tabInicial }}' }">
 
         <section class="aduana-welcome aduana-welcome--role">
             <div class="aduana-welcome__copy">
@@ -68,10 +71,6 @@
                     <span>Bienvenido, {{ $user->name }}</span>
                 </div>
             </div>
-
-            <!--- <div class="aduana-welcome__mark" aria-hidden="true">
-                <img src="{{ asset('images/aduanasim-logo.png') }}" alt="">
-            </div> -->
         </section>
 
         <section class="aduana-workspace" aria-label="Espacio de trabajo">
@@ -187,39 +186,37 @@
                 {{-- AGENTE --}}
                 @elseif ($rol === 'agente')
 
+                    @php
+                        $deps = $agentDepartamentos ?? collect();
+                        $s = $agentStats ?? ['pendientes' => 0, 'validados' => 0, 'devueltos' => 0];
+                    @endphp
+
                     @foreach ([
                         'pendientes' => [
-                            'Documentos por revisar',
-                            'Documentos que los capturistas han enviado para validación.',
-                            'clipboard-check',
-                            'No hay documentos pendientes de revisión.'
+                            'title' => 'Por revisar',
+                            'desc' => 'Elige un departamento para ver solo sus documentos pendientes de revisión.',
+                            'mode' => 'revisiones',
+                            'bandeja' => 'pendientes',
                         ],
                         'validados' => [
-                            'Documentos validados',
-                            'Consulta los documentos que ya recibieron una validación académica.',
-                            'badge-check',
-                            'No hay documentos validados.'
+                            'title' => 'Estatus de validación',
+                            'desc' => 'Elige un departamento para consultar documentos validados o devueltos.',
+                            'mode' => 'estatus',
+                            'bandeja' => 'historial',
                         ],
-                        'devueltos' => [
-                            'Documentos no validados',
-                            'Documentos devueltos con observaciones para su corrección.',
-                            'message-square-warning',
-                            'No hay documentos devueltos.'
+                        'usuarios' => [
+                            'title' => 'Usuarios capturista',
+                            'desc' => 'Elige un departamento para ver o administrar sus capturistas.',
+                            'mode' => 'usuarios',
+                            'bandeja' => null,
                         ],
                         'historial' => [
-                            'Historial de revisiones',
-                            'Consulta las revisiones realizadas y filtra por capturista o tipo de documento.',
-                            'history',
-                            'No hay revisiones registradas.'
-                        ],
-                        'equipos' => [
-                            'Gestión de equipos',
-                            'Crea equipos de trabajo, incorpora capturistas y organiza la colaboración entre grupos.',
-                            'users-round',
-                            'Todavía no hay equipos registrados. Puedes crear tu primer equipo.'
+                            'title' => 'Historial de revisiones',
+                            'desc' => 'Vista rápida de documentos validados o devueltos (todos los departamentos).',
+                            'mode' => 'historial_inline',
+                            'bandeja' => null,
                         ],
                     ] as $key => $data)
-
                         <div
                             x-cloak
                             x-show="tab === '{{ $key }}'"
@@ -229,17 +226,83 @@
                             aria-labelledby="tab-{{ $key }}"
                             tabindex="0"
                         >
-                            @include('dashboard.partials.estado-vacio', [
-                                'titulo' => $data[0],
-                                'descripcion' => $data[1],
-                                'icono' => $data[2],
-                                'mensaje' => $data[3]
-                            ])
-                        </div>
+                            <div class="aduana-module-view">
+                                <div class="aduana-module-view__heading">
+                                    <div>
+                                        <span class="aduana-eyebrow aduana-eyebrow--muted">Agente</span>
+                                        <h3>{{ $data['title'] }}</h3>
+                                        <p>{{ $data['desc'] }}</p>
+                                    </div>
+                                </div>
 
+                                @if ($data['mode'] === 'historial_inline')
+                                    @php $hist = $agentHistorial ?? collect(); @endphp
+                                    @if ($hist->isEmpty())
+                                        <div class="aduana-empty-state">
+                                            <div class="aduana-empty-state__icon">▤</div>
+                                            <strong>Sin revisiones aún</strong>
+                                            <p>Los documentos validados o devueltos aparecerán aquí.</p>
+                                        </div>
+                                    @else
+                                        <div class="aduana-table-wrap">
+                                            <table class="aduana-table">
+                                                <thead>
+                                                    <tr>
+                                                        <th>Tipo</th>
+                                                        <th>Departamento</th>
+                                                        <th>Propietario</th>
+                                                        <th>Estatus</th>
+                                                        <th></th>
+                                                    </tr>
+                                                </thead>
+                                                <tbody>
+                                                    @foreach ($hist as $item)
+                                                        <tr>
+                                                            <td>{{ $item['tipo'] }} <small class="text-slate-500">{{ $item['folio'] }}</small></td>
+                                                            <td>{{ $item['departamento'] }}</td>
+                                                            <td>{{ $item['capturista'] }}</td>
+                                                            <td>@include('agente.partials.estatus-badge', ['estatus' => $item['estatus'], 'etiqueta' => $item['etiqueta']])</td>
+                                                            <td><a class="aduana-link" href="{{ $item['url'] }}">Ver</a></td>
+                                                        </tr>
+                                                    @endforeach
+                                                </tbody>
+                                            </table>
+                                        </div>
+                                    @endif
+                                @else
+                                    @if ($deps->isEmpty())
+                                        <div class="aduana-empty-state">
+                                            <div class="aduana-empty-state__icon">♙</div>
+                                            <strong>Sin departamentos</strong>
+                                            <p>Crea un departamento en la pestaña Usuarios para poder filtrar.</p>
+                                            <a href="{{ route('agente.usuarios.index') }}" class="aduana-btn aduana-btn--primary mt-3">Ir a Usuarios</a>
+                                        </div>
+                                    @else
+                                        <div class="aduana-choice-grid">
+                                            @foreach ($deps as $dep)
+                                                @php
+                                                    if ($data['mode'] === 'revisiones') {
+                                                        $href = route('agente.revisiones.index', ['bandeja' => $data['bandeja'], 'departamento_id' => $dep->id]);
+                                                    } elseif ($data['mode'] === 'estatus') {
+                                                        $href = route('agente.revisiones.index', ['bandeja' => 'historial', 'departamento_id' => $dep->id]);
+                                                    } else {
+                                                        $href = route('agente.usuarios.index', ['departamento_id' => $dep->id]);
+                                                    }
+                                                @endphp
+                                                <a href="{{ $href }}" class="aduana-choice-card" style="text-decoration:none;color:inherit">
+                                                    <span class="aduana-module-card__kicker">DEPARTAMENTO</span>
+                                                    <h4>{{ $dep->clave }}</h4>
+                                                    <p>{{ $dep->nombre }}@if($dep->descripcion) — {{ $dep->descripcion }}@endif</p>
+                                                    <span class="aduana-status">Filtrar</span>
+                                                </a>
+                                            @endforeach
+                                        </div>
+                                    @endif
+                                @endif
+                            </div>
+                        </div>
                     @endforeach
 
-                
 {{-- CAPTURISTA --}}
 @else
 
@@ -266,13 +329,8 @@
         ],
         'historial' => [
             'Mis documentos',
-            'Consulta tus documentos y los documentos compartidos por tus equipos.',
+            'Consulta tus documentos y su estado de revisión.',
             'folder-clock'
-        ],
-        'equipo' => [
-            'Mi equipo de trabajo',
-            'Consulta los integrantes y documentos compartidos con tu equipo.',
-            'users-round'
         ],
     ] as $key => $data)
 
@@ -365,22 +423,45 @@
                         <div>
                             <span class="aduana-eyebrow aduana-eyebrow--muted">Historial</span>
                             <h3>Mis documentos</h3>
-                            <p>Vista unificada de pedimentos, COVE y DODA.</p>
+                            <p>Vista unificada de tus pedimentos, COVE y DODA.</p>
                         </div>
-                        <a href="{{ route('capturista.historial.index') }}" class="aduana-btn aduana-btn--primary">Abrir historial</a>
                     </div>
-                </div>
 
-            @elseif ($key === 'equipo')
-                <div class="aduana-module-view">
-                    <div class="aduana-module-view__heading">
-                        <div>
-                            <span class="aduana-eyebrow aduana-eyebrow--muted">Colaboración</span>
-                            <h3>Mi equipo</h3>
-                            <p>Integrantes y documentos compartidos.</p>
+                    @php $items = $historialItems ?? collect(); @endphp
+                    @if ($items->isEmpty())
+                        <div class="aduana-empty-state">
+                            <div class="aduana-empty-state__icon">◷</div>
+                            <strong>Sin documentos</strong>
+                            <p>Cuando captures pedimentos, COVE o DODA aparecerán aquí.</p>
                         </div>
-                        <a href="{{ route('capturista.equipo.index') }}" class="aduana-btn aduana-btn--primary">Ver equipos</a>
-                    </div>
+                    @else
+                        <div class="aduana-table-wrap">
+                            <table class="aduana-table">
+                                <thead>
+                                    <tr>
+                                        <th>Tipo</th>
+                                        <th>Folio</th>
+                                        <th>Detalle</th>
+                                        <th>Estatus</th>
+                                        <th>Actualizado</th>
+                                        <th></th>
+                                    </tr>
+                                </thead>
+                                <tbody>
+                                    @foreach ($items as $item)
+                                        <tr>
+                                            <td>{{ $item['tipo'] }}</td>
+                                            <td><strong>{{ $item['folio'] }}</strong></td>
+                                            <td>{{ $item['extra'] ?: '—' }}</td>
+                                            <td>@include('capturista.partials.estatus-badge', ['estatus' => $item['estatus'], 'etiqueta' => $item['etiqueta']])</td>
+                                            <td>{{ $item['fecha']?->format('d/m/Y H:i') }}</td>
+                                            <td><a class="aduana-link" href="{{ $item['url'] }}">Abrir</a></td>
+                                        </tr>
+                                    @endforeach
+                                </tbody>
+                            </table>
+                        </div>
+                    @endif
                 </div>
 
             @else
@@ -400,21 +481,22 @@
 
 @endif
 
-
-                {{-- PERFIL --}}
-                <div
-                    x-cloak
-                    x-show="tab === 'perfil'"
-                    x-transition.opacity
-                    role="tabpanel"
-                    id="panel-perfil"
-                    aria-labelledby="tab-perfil"
-                    tabindex="0"
-                >
-                    @include('profile.partials.show-information-from', [
-                        'user' => $user
-                    ])
-                </div>
+                {{-- PERFIL (solo admin y agente) --}}
+                @if ($rol !== 'capturista')
+                    <div
+                        x-cloak
+                        x-show="tab === 'perfil'"
+                        x-transition.opacity
+                        role="tabpanel"
+                        id="panel-perfil"
+                        aria-labelledby="tab-perfil"
+                        tabindex="0"
+                    >
+                        @include('profile.partials.show-information-from', [
+                            'user' => $user
+                        ])
+                    </div>
+                @endif
 
             </div>
         </section>

@@ -7,7 +7,6 @@
                     <h3>Pedimento {{ $pedimento->folio }}</h3>
                     <p>Actualiza la información y las partidas del ejercicio.</p>
                 </div>
-                <a href="{{ route('capturista.pedimentos.show', $pedimento) }}" class="aduana-btn aduana-btn--ghost">← Ver</a>
             </div>
 
             @include('capturista.partials.flash')
@@ -17,7 +16,8 @@
                 @method('PUT')
                 @include('capturista.pedimentos._form')
                 <div class="aduana-form-actions">
-                    <button type="submit" class="aduana-btn aduana-btn--primary">Guardar cambios</button>
+                    <button type="submit" name="accion" value="borrador" class="aduana-btn aduana-btn--primary">Guardar borrador</button>
+                    <button type="submit" name="accion" value="validar" class="aduana-btn aduana-btn--primary">Mandar a validar</button>
                     <a href="{{ route('capturista.pedimentos.show', $pedimento) }}" class="aduana-btn aduana-btn--ghost">Cancelar</a>
                 </div>
             </form>
