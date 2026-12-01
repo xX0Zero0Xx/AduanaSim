@@ -59,7 +59,7 @@
     <table class="head-row">
         <tr>
             <td class="logo-cell">
-                @php $logo = public_path('images/aduanasim-logo1.png'); @endphp
+                @php $logo = public_path('images/aduanasim-pdf.jpg'); @endphp
                 @if (file_exists($logo))
                     <img src="{{ $logo }}" alt="AduanaSim">
                 @else

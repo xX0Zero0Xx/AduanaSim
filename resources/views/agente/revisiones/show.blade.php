@@ -247,33 +247,10 @@
 
             {{-- ACCIONES DE REVISIÓN DEL AGENTE --}}
             @if ($doc->estatus === 'enviado')
-                <div class="aduana-role-section-title mt-6">
-                    <div><h4>Dictamen de revisión</h4></div>
-                </div>
-
-                <div class="aduana-choice-grid mt-3">
-                    <form method="POST" action="{{ route('agente.revisiones.validar', [$tipo, $doc->id]) }}" class="aduana-choice-card space-y-3">
-                        @csrf
-                        <h4>Validar documento</h4>
-                        <p>Marca este documento como validado y registra observaciones si lo consideras necesario.</p>
-                        <div>
-                            <label class="block text-xs mb-1" for="obs-validar">Observaciones (opcional)</label>
-                            <textarea id="obs-validar" name="observaciones" rows="2" class="w-full rounded border border-slate-700 bg-slate-900/60 p-2 text-sm">{{ old('observaciones') }}</textarea>
-                        </div>
-                        <button type="submit" class="aduana-btn aduana-btn--primary">Validar documento</button>
-                    </form>
-
-                    <form method="POST" action="{{ route('agente.revisiones.devolver', [$tipo, $doc->id]) }}" class="aduana-choice-card space-y-3">
-                        @csrf
-                        <h4>Devolver a corrección</h4>
-                        <p>Regresa el documento al capturista con el motivo de devolución para que lo corrija.</p>
-                        <div>
-                            <label class="block text-xs mb-1" for="obs-devolver">Motivo de devolución</label>
-                            <textarea id="obs-devolver" name="observaciones" rows="2" required class="w-full rounded border border-slate-700 bg-slate-900/60 p-2 text-sm">{{ old('observaciones') }}</textarea>
-                        </div>
-                        <button type="submit" class="aduana-btn aduana-btn--danger">Devolver documento</button>
-                    </form>
-                </div>
+                <form method="POST" action="{{ route('agente.revisiones.validar', [$tipo, $doc->id]) }}">
+                    @csrf
+                    <button class="aduana-btn aduana-btn--primary">Validar</button>
+                </form>
             @endif
         </section>
     </div>

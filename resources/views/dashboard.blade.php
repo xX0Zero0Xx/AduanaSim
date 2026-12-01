@@ -45,11 +45,6 @@
     ];
 
     $panel = $configuracion[$rol];
-    if ($rol === 'capturista' && ! ($pedimentoCompletado ?? false)) {
-        $panel['tabs'] = array_values(array_filter($panel['tabs'], fn ($item) =>
-            ! in_array($item['id'], ['cove', 'doda'], true) || ($moduleSettings[$item['id']] ?? true)
-        ));
-    }
 @endphp
 
 <x-app-layout>
@@ -103,7 +98,7 @@
                             id="tab-{{ $item['id'] }}"
                             :aria-selected="(tab === '{{ $item['id'] }}').toString()"
                             aria-controls="panel-{{ $item['id'] }}"
-                            @click="tab = '{{ $item['id'] }}'"
+                            @click="tab = '{{ $item['id'] }}'; const url = new URL(location.href); url.searchParams.set('tab', tab); history.replaceState(null, '', url)"
                             :class="tab === '{{ $item['id'] }}' ? 'is-active' : ''"
                         >
                             <span class="aduana-tab-icon" aria-hidden="true">
@@ -176,12 +171,8 @@
                                     'icono' => $data[2],
                                     'mensaje' => 'Todavía no hay registros para mostrar.'
                                 ])
-                            @elseif ($key === 'modulos')
-                                @include('dashboard.partials.roles.admin.modulos', ['moduleSettings' => $moduleSettings])
-                            @elseif ($key === 'catalogos')
-                                @include('dashboard.partials.roles.admin.catalogos', ['files' => $catalogFiles])
-                            @elseif ($key === 'auditoria')
-                                @include('dashboard.partials.roles.admin.actividad', ['events' => $adminEvents])
+                            @else
+                                @include('dashboard.partials.roles.admin.' . $key)
                             @endif
                         </div>
 
@@ -198,7 +189,7 @@
                     @foreach ([
                         'pendientes' => [
                             'title' => 'Por revisar',
-                            'desc' => 'Elige un departamento para ver solo sus documentos pendientes de revisión.',
+                            'desc' => 'Selecciona un capturista para revisar su historial y validar sus pedimentos pendientes.',
                             'mode' => 'revisiones',
                             'bandeja' => 'pendientes',
                         ],
@@ -239,7 +230,13 @@
                                     </div>
                                 </div>
 
-                                @if ($data['mode'] === 'historial_inline')
+                                @if ($key === 'pendientes')
+                                    @foreach ($cola as $capturista)
+                                        <p><a class="aduana-link" href="{{ route('agente.usuarios.historial', $capturista) }}">{{ $capturista->name }}</a> · {{ $capturista->pendientes }} pedimento(s) por validar</p>
+                                    @endforeach
+                                    @if ($cola->isEmpty())<p>Sin capturistas asignados.</p>@endif
+                                    <a href="{{ route('agente.revisiones.index', 'pendientes') }}">Ver documentos enviados</a>
+                                @elseif ($data['mode'] === 'historial_inline')
                                     @php $hist = $agentHistorial ?? collect(); @endphp
                                     @if ($hist->isEmpty())
                                         <div class="aduana-empty-state">
@@ -273,17 +270,6 @@
                                             </table>
                                         </div>
                                     @endif
-                                @elseif ($data['mode'] === 'usuarios')
-                                    @if (($agentCapturistas ?? collect())->isEmpty())
-                                        <div class="aduana-empty-state"><strong>Sin capturistas asignados</strong><p>Crea un departamento y registra capturistas para comenzar.</p></div>
-                                    @else
-                                        <div class="aduana-table-wrap"><table class="aduana-table"><thead><tr><th>Capturista</th><th>Departamento</th><th>Pedimentos por validar</th><th></th></tr></thead><tbody>
-                                            @foreach ($agentCapturistas as $capturista)
-                                                <tr><td><a class="aduana-link" href="{{ route('agente.usuarios.show', $capturista) }}"><strong>{{ $capturista->name }}</strong></a></td><td>{{ $capturista->departamento?->clave ?? '—' }}</td><td><strong>{{ $capturista->pedimentos_por_validar }}</strong></td><td><a class="aduana-link" href="{{ route('agente.usuarios.show', $capturista) }}">Ver historial</a></td></tr>
-                                            @endforeach
-                                        </tbody></table></div>
-                                    @endif
-                                    <a href="{{ route('agente.usuarios.index') }}" class="aduana-btn aduana-btn--primary" style="margin-top:1rem">Administrar departamentos y capturistas</a>
                                 @else
                                     @if ($deps->isEmpty())
                                         <div class="aduana-empty-state">
@@ -386,6 +372,8 @@
                     </div>
                 </div>
 
+            @elseif (in_array($key, ['cove', 'doda']) && ! $pedimentoCompleto && ! $modulos[$key])
+                <p>Para acceder a {{ strtoupper($key) }} necesitas un pedimento validado.</p>
             @elseif ($key === 'cove')
                 <div class="aduana-module-view">
                     <div class="aduana-module-view__heading">

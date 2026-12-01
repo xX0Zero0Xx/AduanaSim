@@ -9,6 +9,7 @@ use App\Models\DocumentEvent;
 use App\Models\Doda;
 use App\Models\Pedimento;
 use App\Models\User;
+use App\Services\ValidadorIa;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -94,70 +95,47 @@ class RevisionController extends Controller
         ]);
     }
 
-    public function validar(Request $request, string $tipo, int $id): RedirectResponse
+    public function validar(ValidadorIa $ia, string $tipo, int $id): RedirectResponse
     {
         $doc = $this->resolve($tipo, $id);
-        abort_unless($doc->estatus === 'enviado', 422, 'Solo se pueden validar documentos en estatus enviado.');
-        $previousStatus = $doc->estatus;
+        abort_unless($doc->estatus === 'enviado', 409, 'Este documento ya no está pendiente.');
+        $doc->load(match ($tipo) {
+            'pedimento' => ['partidas'],
+            'cove' => ['facturas', 'mercancias', 'pedimento'],
+            'doda' => ['pedimentos'],
+        });
+        $archivo = $doc instanceof Pedimento ? $doc->aiDocuments()->orderByDesc('id')->first() : null;
+        $adjunto = null;
+        if ($archivo) {
+            $bytes = \Illuminate\Support\Facades\Storage::disk('local')->get($archivo->path);
+            if ($bytes === null) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['ia' => 'No se pudo leer la evidencia adjunta.']);
+            }
+            $adjunto = ['inlineData' => ['mimeType' => $archivo->mime_type, 'data' => base64_encode($bytes)]];
+        }
+        $resultado = $ia->revisar($tipo, ['text' => $doc->toJson(JSON_UNESCAPED_UNICODE)], $adjunto);
+        $estado = $resultado['valido'] ? 'validado' : 'devuelto';
 
-        DB::transaction(function () use ($doc, $request, $previousStatus) {
-            $doc->update([
-                'estatus' => 'validado',
-                'validado_at' => now(),
+        DB::transaction(function () use ($doc, $resultado, $tipo, $estado, $archivo) {
+            $actual = $doc->newQuery()->visiblesPara(Auth::user())->lockForUpdate()->findOrFail($doc->id);
+            abort_unless($actual->estatus === 'enviado' && $doc->getRawOriginal('updated_at') === $actual->getRawOriginal('updated_at'),
+                409, 'El documento cambió durante la revisión. Actualiza el historial.');
+            $archivo?->update(['analysis' => $resultado['observaciones'], 'analyzed_by' => Auth::id(), 'analyzed_at' => now()]);
+            $actual->update([
+                'estatus' => $estado,
+                'validado_at' => $resultado['valido'] ? now() : null,
                 'revisado_por' => Auth::id(),
-                'observaciones_revision' => $request->input('observaciones_revision'),
+                'observaciones_revision' => $resultado['observaciones'],
             ]);
-
             DocumentEvent::create([
-                'document_type' => $doc instanceof Pedimento ? 'pedimento' : ($doc instanceof Cove ? 'cove' : 'doda'),
-                'document_id' => $doc->id,
-                'user_id' => Auth::id(),
-                'action' => 'approved',
-                'from_status' => $previousStatus,
-                'to_status' => 'validado',
-                'observations' => $request->input('observaciones_revision'),
+                'document_type' => $tipo, 'document_id' => $doc->id, 'user_id' => Auth::id(),
+                'action' => $resultado['valido'] ? 'approved' : 'returned',
+                'from_status' => 'enviado', 'to_status' => $estado, 'observations' => $resultado['observaciones'],
             ]);
         });
 
-        return redirect()
-            ->route('agente.revisiones.index', 'validados')
-            ->with('status', ucfirst($tipo)." {$doc->folio} validado correctamente.");
-    }
-
-    public function devolver(Request $request, string $tipo, int $id): RedirectResponse
-    {
-        $data = $request->validate([
-            'observaciones_revision' => ['required', 'string', 'min:5', 'max:2000'],
-        ], [
-            'observaciones_revision.required' => 'Debes indicar observaciones para devolver el documento.',
-        ]);
-
-        $doc = $this->resolve($tipo, $id);
-        abort_unless(in_array($doc->estatus, ['enviado', 'validado'], true), 422, 'No se puede devolver este documento.');
-        $previousStatus = $doc->estatus;
-
-        DB::transaction(function () use ($doc, $data, $previousStatus) {
-            $doc->update([
-                'estatus' => 'devuelto',
-                'validado_at' => null,
-                'revisado_por' => Auth::id(),
-                'observaciones_revision' => $data['observaciones_revision'],
-            ]);
-
-            DocumentEvent::create([
-                'document_type' => $doc instanceof Pedimento ? 'pedimento' : ($doc instanceof Cove ? 'cove' : 'doda'),
-                'document_id' => $doc->id,
-                'user_id' => Auth::id(),
-                'action' => 'returned',
-                'from_status' => $previousStatus,
-                'to_status' => 'devuelto',
-                'observations' => $data['observaciones_revision'],
-            ]);
-        });
-
-        return redirect()
-            ->route('agente.revisiones.index', 'pendientes')
-            ->with('status', ucfirst($tipo)." {$doc->folio} devuelto con observaciones.");
+        return redirect()->route('agente.revisiones.show', [$tipo, $id])
+            ->with('status', "Dictamen de IA: {$estado}.");
     }
 
     private function collectDocuments(
