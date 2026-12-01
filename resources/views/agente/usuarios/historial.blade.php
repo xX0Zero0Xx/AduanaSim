@@ -13,7 +13,7 @@
                 <td>{{ $pedimento->etiquetaEstatus() }}</td><td>{{ $pedimento->updated_at?->format('d/m/Y H:i') }}</td>
                 <td>@if ($pedimento->estatus === 'enviado')
                     <form method="POST" action="{{ route('agente.revisiones.validar', ['pedimento', $pedimento]) }}">
-                        @csrf <button class="aduana-btn aduana-btn--primary">Validar</button>
+                        @csrf <button class="aduana-btn aduana-btn--primary">Validar con IA</button>
                     </form>
                 @endif</td></tr>
         @empty<tr><td colspan="4">Todavía no hay pedimentos.</td></tr>@endforelse</tbody></table>

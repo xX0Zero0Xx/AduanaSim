@@ -11,6 +11,7 @@ use App\Support\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Storage;
+use Illuminate\Support\Facades\DB;
 use Symfony\Component\HttpFoundation\Response;
 use Illuminate\View\View;
 use Throwable;
@@ -29,17 +30,30 @@ class AiDocumentController extends Controller
         $file = $request->file('archivo');
         $path = $file->store('ai-documents', 'local');
 
-        AiDocument::create([
-            'pedimento_id' => $pedimento->id,
-            'user_id' => $request->user()->id,
-            'original_name' => $file->getClientOriginalName(),
-            'path' => $path,
-            'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
-        ]);
+        try {
+            DB::transaction(function () use ($pedimento, $request, $file, $path) {
+                $actual = Pedimento::where('user_id', $request->user()->id)->lockForUpdate()->findOrFail($pedimento->id);
+                abort_unless($actual->estatus === 'enviado', 409, 'Este pedimento ya fue revisado.');
+                AiDocument::create([
+                    'pedimento_id' => $pedimento->id,
+                    'user_id' => $request->user()->id,
+                    'original_name' => $file->getClientOriginalName(),
+                    'path' => $path,
+                    'mime_type' => $file->getMimeType() ?: 'application/octet-stream',
+                ]);
 
-        ActivityLogger::record('uploaded', 'Validador IA', 'Adjuntó un archivo para el pedimento '.$pedimento->folio.'.', [
-            'pedimento_id' => $pedimento->id,
-        ]);
+                ActivityLogger::record('uploaded', 'Validador IA', 'Adjuntó un archivo para el pedimento '.$pedimento->folio.'.', [
+                    'pedimento_id' => $pedimento->id,
+                ]);
+                DocumentEvent::create([
+                    'document_type' => 'pedimento', 'document_id' => $actual->id, 'user_id' => $request->user()->id,
+                    'action' => 'evidence_uploaded', 'from_status' => 'enviado', 'to_status' => 'enviado',
+                ]);
+            });
+        } catch (Throwable $error) {
+            Storage::disk('local')->delete($path);
+            throw $error;
+        }
 
         return redirect()->route('dashboard', ['tab' => 'modulo-ia'])
             ->with('status', 'Archivo enviado. El agente podrá analizarlo con IA desde el historial del capturista.');

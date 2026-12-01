@@ -57,7 +57,7 @@
             @if (!empty($doc->observaciones_revision))
                 <div class="aduana-alert aduana-alert--warn">
                     <strong>Observaciones de revisión:</strong>
-                    <p>{{ $doc->observaciones_revision }}</p>
+                    <p style="white-space:pre-wrap">{{ $doc->observaciones_revision }}</p>
                 </div>
             @endif
 
@@ -249,8 +249,25 @@
             @if ($doc->estatus === 'enviado')
                 <form method="POST" action="{{ route('agente.revisiones.validar', [$tipo, $doc->id]) }}">
                     @csrf
-                    <button class="aduana-btn aduana-btn--primary">Validar</button>
+                    <button class="aduana-btn aduana-btn--primary">Validar con IA</button>
                 </form>
+                @if ($tipo === 'pedimento' && $dictamen)
+                    <section class="aduana-module-card">
+                        <h4>{{ $dictamen->action === 'ia_favorable' ? 'IA · Revisión favorable' : 'IA · Correcciones sugeridas' }}</h4>
+                        <p style="white-space:pre-wrap">{{ $dictamen->observations }}</p>
+                        <form method="POST" action="{{ route('agente.pedimentos.resolver', $doc) }}" class="aduana-form-stack">
+                            @csrf
+                            <input type="hidden" name="dictamen_id" value="{{ $dictamen->id }}">
+                            <label for="mensaje">Mensaje para {{ $doc->user?->name }} (obligatorio para devolver)</label>
+                            <textarea id="mensaje" name="mensaje" rows="4" maxlength="2000" class="aduana-input">{{ old('mensaje') }}</textarea>
+                            <p>El capturista recibirá el mensaje y los hallazgos en el detalle de este pedimento.</p>
+                            <div>
+                                <button name="decision" value="devolver" class="aduana-btn">Devolver para corrección</button>
+                                <button name="decision" value="aprobar" class="aduana-btn aduana-btn--primary">Aprobar pedimento</button>
+                            </div>
+                        </form>
+                    </section>
+                @endif
             @endif
         </section>
     </div>

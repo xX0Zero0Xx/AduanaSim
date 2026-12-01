@@ -176,6 +176,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/documento/{tipo}/{id}', [RevisionController::class, 'show'])
             ->whereIn('tipo', ['pedimento', 'cove', 'doda'])
             ->name('revisiones.show');
+        Route::post('/pedimentos/{id}/resolver', [RevisionController::class, 'resolverPedimento'])->name('pedimentos.resolver');
         Route::post('/documento/{tipo}/{id}/validar', [RevisionController::class, 'validar'])
             ->whereIn('tipo', ['pedimento', 'cove', 'doda'])
             ->middleware('throttle:15,1')->name('revisiones.validar');

@@ -323,8 +323,18 @@ class DocumentHierarchyTest extends TestCase
             ->post(route('agente.revisiones.validar', ['pedimento', $pedimento->id]))
             ->assertRedirect();
         $pedimento->refresh();
-        $this->assertSame('devuelto', $pedimento->estatus);
-        $this->assertSame('Agregar documento soporte', $pedimento->observaciones_revision);
+        $this->assertSame('enviado', $pedimento->estatus);
+        $dictamen = \App\Models\DocumentEvent::where('action', 'ia_con_hallazgos')->sole();
+        $resolver = route('agente.pedimentos.resolver', $pedimento);
+        $this->get(route('agente.revisiones.show', ['pedimento', $pedimento]))->assertOk()->assertSee('Agregar documento soporte');
+        $this->post($resolver, ['decision' => 'devolver', 'dictamen_id' => $dictamen->id])->assertSessionHasErrors('mensaje');
+        $datos = ['decision' => 'devolver', 'mensaje' => 'Revisa la factura', 'dictamen_id' => $dictamen->id];
+        $this->actingAs($this->createUser('agente'))->post($resolver, $datos)->assertNotFound();
+        $this->actingAs($agent)->post($resolver, $datos)->assertRedirect();
+        $this->post($resolver, $datos)->assertStatus(409);
+        $this->assertSame('devuelto', $pedimento->fresh()->estatus);
+        $this->actingAs($capturista)->get(route('capturista.pedimentos.show', $pedimento))
+            ->assertOk()->assertSee('Revisa la factura')->assertSee('Agregar documento soporte');
 
         $this->actingAs($capturista)
             ->post(route('capturista.pedimentos.enviar', $pedimento))
@@ -337,6 +347,11 @@ class DocumentHierarchyTest extends TestCase
                 'observaciones_revision' => 'Correcto',
             ])
             ->assertRedirect();
+        $pedimento->refresh();
+        $this->assertSame('enviado', $pedimento->estatus);
+        $nuevoDictamen = \App\Models\DocumentEvent::where('action', 'ia_favorable')->sole();
+        $this->post($resolver, $datos)->assertStatus(409);
+        $this->post($resolver, ['decision' => 'aprobar', 'dictamen_id' => $nuevoDictamen->id])->assertRedirect();
         $pedimento->refresh();
         $this->assertSame('validado', $pedimento->estatus);
         $this->assertSame($agent->id, $pedimento->revisado_por);
