@@ -7,6 +7,7 @@ use App\Models\Departamento;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\DB;
 
 class DepartamentoController extends Controller
 {
@@ -50,5 +51,20 @@ class DepartamentoController extends Controller
         ]);
 
         return back()->with('status', 'Departamento actualizado.');
+    }
+
+    public function destroy(Departamento $departamento): RedirectResponse
+    {
+        DB::transaction(function () use ($departamento) {
+            $departamento = Departamento::lockForUpdate()->findOrFail($departamento->id);
+            $actor = Auth::user();
+            abort_unless($actor->isAdmin() || $departamento->agente_id === $actor->id, 403);
+            $departamento->capturistas()
+                ->when(! $actor->isAdmin(), fn ($query) => $query->where('agente_id', $actor->id))
+                ->delete();
+            $departamento->delete();
+        });
+
+        return redirect()->route('agente.usuarios.index')->with('status', 'Departamento y capturistas eliminados.');
     }
 }

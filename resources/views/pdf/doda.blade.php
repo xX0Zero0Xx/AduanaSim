@@ -43,7 +43,7 @@
     <table class="brand-row">
         <tr>
             <td style="width:40%">
-                @php $logo = public_path('images/aduanasim-logo1.png'); @endphp
+                @php $logo = public_path('images/aduanasim-pdf.jpg'); @endphp
                 @if (file_exists($logo))
                     <img class="logo" src="{{ $logo }}" alt="AduanaSim">
                 @else

@@ -45,14 +45,22 @@
             <span class="aduana-module-card__kicker">COMPROBANTE DE VALOR</span>
             <h4>Cove</h4>
             <p>Captura datos de valor y relaciónalos con un pedimento.</p>
+            @if ($pedimentoCompleto || $modulos['cove'])
             <a href="{{ route('capturista.coves.index') }}" class="aduana-text-action">Abrir módulo <span>→</span></a>
+            @else
+                <span>Requiere un pedimento validado</span>
+            @endif
         </article>
         <article class="aduana-module-card">
             <div class="aduana-module-card__icon aduana-module-card__icon--gold">▦</div>
             <span class="aduana-module-card__kicker">DESPACHO ADUANERO</span>
             <h4>Doda</h4>
             <p>Prepara la información para la representación académica del DODA.</p>
+            @if ($pedimentoCompleto || $modulos['doda'])
             <a href="{{ route('capturista.dodas.index') }}" class="aduana-text-action">Abrir módulo <span>→</span></a>
+            @else
+                <span>Requiere un pedimento validado</span>
+            @endif
         </article>
     </div>
 

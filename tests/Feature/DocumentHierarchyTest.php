@@ -7,6 +7,7 @@ use App\Models\Departamento;
 use App\Models\Doda;
 use App\Models\Pedimento;
 use App\Models\User;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -195,11 +196,6 @@ class DocumentHierarchyTest extends TestCase
             $this->actingAs($actor)
                 ->post(route('agente.revisiones.validar', ['pedimento', $pedimento->id]))
                 ->assertNotFound();
-            $this->actingAs($actor)
-                ->post(route('agente.revisiones.devolver', ['pedimento', $pedimento->id]), [
-                    'observaciones_revision' => 'Observacion ajena',
-                ])
-                ->assertNotFound();
         }
     }
 
@@ -315,10 +311,16 @@ class DocumentHierarchyTest extends TestCase
             'to_status' => 'enviado',
         ]);
 
+        config(['services.gemini.key' => 'prueba']);
+        $secuencia = Http::fakeSequence();
+        foreach ([false, true] as $valido) {
+            $dictamen = ['valido' => $valido, 'observaciones' => $valido ? 'Correcto' : 'Agregar documento soporte'];
+            $secuencia->push(['candidates' => [[
+                'finishReason' => 'STOP', 'content' => ['parts' => [['text' => json_encode($dictamen)]]],
+            ]]]);
+        }
         $this->actingAs($agent)
-            ->post(route('agente.revisiones.devolver', ['pedimento', $pedimento->id]), [
-                'observaciones_revision' => 'Agregar documento soporte',
-            ])
+            ->post(route('agente.revisiones.validar', ['pedimento', $pedimento->id]))
             ->assertRedirect();
         $pedimento->refresh();
         $this->assertSame('devuelto', $pedimento->estatus);

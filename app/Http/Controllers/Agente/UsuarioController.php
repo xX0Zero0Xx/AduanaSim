@@ -111,10 +111,25 @@ class UsuarioController extends Controller
         return back()->with('status', 'Usuario actualizado.');
     }
 
-    /** El agente no elimina usuarios. */
+    public function historial(User $usuario): View
+    {
+        $this->autorizarCapturista($usuario);
+        return view('agente.usuarios.historial', [
+            'usuario' => $usuario,
+            'pedimentos' => $usuario->pedimentos()->visiblesPara(Auth::user())->latest('updated_at')->paginate(25),
+        ]);
+    }
+
     public function destroy(User $usuario): RedirectResponse
     {
-        abort(403, 'El agente no puede eliminar usuarios.');
+        $this->autorizarCapturista($usuario);
+        $usuario->delete();
+        return back()->with('status', 'Capturista eliminado.');
+    }
+
+    private function autorizarCapturista(User $usuario): void
+    {
+        abort_unless($usuario->isCapturista() && (Auth::user()->isAdmin() || $usuario->agente_id === Auth::id()), 403);
     }
 
     private function generarEmailUnico(string $nombre, string $apellido): string
