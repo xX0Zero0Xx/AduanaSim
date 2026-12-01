@@ -43,8 +43,8 @@
                         </option>
                     @endforeach
                 </select>
-                <input type="date" name="fecha_desde" value="{{ $fechaDesde }}" class="aduana-input">
-                <input type="date" name="fecha_hasta" value="{{ $fechaHasta }}" class="aduana-input">
+                <!-- <input type="date" name="fecha_desde" value="{{ $fechaDesde }}" class="aduana-input">
+                <input type="date" name="fecha_hasta" value="{{ $fechaHasta }}" class="aduana-input"> -->
                 <button class="aduana-btn" type="submit">Filtrar</button>
             </form>
 
