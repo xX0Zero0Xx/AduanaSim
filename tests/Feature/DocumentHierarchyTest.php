@@ -193,14 +193,67 @@ class DocumentHierarchyTest extends TestCase
                 ->get(route('agente.revisiones.show', ['pedimento', $pedimento->id]))
                 ->assertNotFound();
             $this->actingAs($actor)
-                ->post(route('agente.revisiones.validar', ['pedimento', $pedimento->id]))
+                ->post(route('agente.revisiones.validar', ['pedimento', $pedimento->id]), [
+                    'dictamen' => 'validado',
+                ])
                 ->assertNotFound();
             $this->actingAs($actor)
                 ->post(route('agente.revisiones.devolver', ['pedimento', $pedimento->id]), [
+                    'dictamen' => 'devuelto',
                     'observaciones_revision' => 'Observacion ajena',
                 ])
                 ->assertNotFound();
         }
+    }
+
+    public function test_agent_must_choose_valid_before_approving_a_document(): void
+    {
+        $agent = $this->createUser('agente');
+        $capturista = $this->createUser('capturista');
+        $pedimento = Pedimento::create([
+            'user_id' => $capturista->id,
+            'agente_id' => $agent->id,
+            'folio' => 'PT-DICTAMEN-VALIDAR',
+            'estatus' => 'enviado',
+        ]);
+
+        $this->actingAs($agent)
+            ->get(route('agente.revisiones.show', ['pedimento', $pedimento->id]))
+            ->assertOk()
+            ->assertSeeText('Válido')
+            ->assertSeeText('No válido')
+            ->assertSeeText('Selecciona primero si el documento es válido o no válido.')
+            ->assertSee('name="observaciones_revision"', false);
+
+        $this->actingAs($agent)
+            ->from(route('agente.revisiones.show', ['pedimento', $pedimento->id]))
+            ->post(route('agente.revisiones.validar', ['pedimento', $pedimento->id]))
+            ->assertRedirect(route('agente.revisiones.show', ['pedimento', $pedimento->id]))
+            ->assertSessionHasErrors('dictamen');
+
+        $this->assertDatabaseHas('pedimentos', ['id' => $pedimento->id, 'estatus' => 'enviado']);
+        $this->assertDatabaseCount('document_events', 0);
+    }
+
+    public function test_agent_must_choose_no_valid_before_returning_a_document(): void
+    {
+        $agent = $this->createUser('agente');
+        $capturista = $this->createUser('capturista');
+        $pedimento = Pedimento::create([
+            'user_id' => $capturista->id,
+            'agente_id' => $agent->id,
+            'folio' => 'PT-DICTAMEN-DEVOLVER',
+            'estatus' => 'enviado',
+        ]);
+
+        $this->actingAs($agent)
+            ->post(route('agente.revisiones.devolver', ['pedimento', $pedimento->id]), [
+                'observaciones_revision' => 'Debe corregirse la captura',
+            ])
+            ->assertSessionHasErrors('dictamen');
+
+        $this->assertDatabaseHas('pedimentos', ['id' => $pedimento->id, 'estatus' => 'enviado']);
+        $this->assertDatabaseCount('document_events', 0);
     }
 
     public function test_admin_keeps_global_access_to_foreign_departments_capturistas_and_documents(): void
@@ -317,6 +370,7 @@ class DocumentHierarchyTest extends TestCase
 
         $this->actingAs($agent)
             ->post(route('agente.revisiones.devolver', ['pedimento', $pedimento->id]), [
+                'dictamen' => 'devuelto',
                 'observaciones_revision' => 'Agregar documento soporte',
             ])
             ->assertRedirect();
@@ -332,6 +386,7 @@ class DocumentHierarchyTest extends TestCase
 
         $this->actingAs($agent)
             ->post(route('agente.revisiones.validar', ['pedimento', $pedimento->id]), [
+                'dictamen' => 'validado',
                 'observaciones_revision' => 'Correcto',
             ])
             ->assertRedirect();

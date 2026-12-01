@@ -34,5 +34,8 @@ return [
             'channel' => env('SLACK_BOT_USER_DEFAULT_CHANNEL'),
         ],
     ],
-
+    // Gemini usa el endpoint Chat Completions compatible con OpenAI del SDK instalado.
+    'openai' => [
+        'model' => env('GEMINI_MODEL', 'gemini-2.5-flash'),
+    ],
 ];

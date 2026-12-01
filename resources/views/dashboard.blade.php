@@ -24,6 +24,7 @@
                 ['id' => 'inicio', 'label' => 'Resumen', 'icon' => '⌂'],
                 ['id' => 'pendientes', 'label' => 'Por revisar', 'icon' => '◷'],
                 //['id' => 'validados', 'label' => 'Estatus de validación', 'icon' => '✓'],
+                ['id' => 'modulo-ia', 'label' => 'Módulo IA', 'icon' => '✧'],
                 ['id' => 'usuarios', 'label' => 'Usuarios', 'icon' => '♙'],
                 ['id' => 'historial', 'label' => 'Historial', 'icon' => '▤'],
                 //['id' => 'perfil', 'label' => 'Mi perfil', 'icon' => '◎'],
@@ -38,7 +39,6 @@
                 ['id' => 'pedimentos', 'label' => 'Pedimentos', 'icon' => '▤'],
                 ['id' => 'cove', 'label' => 'COVE', 'icon' => '▧'],
                 ['id' => 'doda', 'label' => 'DODA', 'icon' => '▦'],
-                ['id' => 'modulo-ia', 'label' => 'Módulo IA', 'icon' => '✧'],
                 ['id' => 'historial', 'label' => 'Mis documentos', 'icon' => '◷'],
             ],
         ],
@@ -191,6 +191,18 @@
                         $s = $agentStats ?? ['pendientes' => 0, 'validados' => 0, 'devueltos' => 0];
                     @endphp
 
+                    <div
+                        x-cloak
+                        x-show="tab === 'modulo-ia'"
+                        x-transition.opacity
+                        role="tabpanel"
+                        id="panel-modulo-ia"
+                        aria-labelledby="tab-modulo-ia"
+                        tabindex="0"
+                    >
+                        @include('dashboard.partials.modulo-ia.index')
+                    </div>
+
                     @foreach ([
                         'pendientes' => [
                             'title' => 'Por revisar',
@@ -322,11 +334,6 @@
             'Prepara una representación académica de la información de despacho.',
             'qr-code'
         ],
-        'modulo-ia' => [
-            'Validación asistida por IA',
-            'Analiza tus documentos, identifica inconsistencias y recibe sugerencias antes de enviarlos a revisión.',
-            'sparkles'
-        ],
         'historial' => [
             'Mis documentos',
             'Consulta tus documentos y su estado de revisión.',
@@ -344,11 +351,7 @@
             tabindex="0"
         >
 
-            @if ($key === 'modulo-ia')
-
-                @include('dashboard.partials.modulo-ia.index')
-
-            @elseif ($key === 'pedimentos')
+            @if ($key === 'pedimentos')
                 <div class="aduana-module-view">
                     <div class="aduana-module-view__heading">
                         <div>

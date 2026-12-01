@@ -1,5 +1,6 @@
 <?php
 
+use App\Http\Controllers\Agente\AnalisisController;
 use App\Http\Controllers\Agente\DepartamentoController;
 use App\Http\Controllers\Agente\RevisionController;
 use App\Http\Controllers\Agente\UsuarioController;
@@ -16,6 +17,7 @@ use App\Models\Pedimento;
 use App\Models\User;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Schema;
 
 Route::get('/', function () {
     return view('welcome');
@@ -28,6 +30,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         $stats = null;
         $historialItems = collect();
+        $iaDocuments = [
+            'pedimento' => collect(),
+            'cove' => collect(),
+            'doda' => collect(),
+        ];
 
         if ($user->isCapturista()) {
             $stats = [
@@ -77,12 +84,49 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 ]);
             });
             $historialItems = $historialItems->sortByDesc(fn ($i) => $i['fecha'])->values();
-
         }
 
         $agentHistorial = collect();
         $agentDepartamentos = collect();
         if ($user->isAgente() || $user->isAdmin()) {
+            $iaDocumentGroups = [
+                [
+                    'tipo' => 'pedimento',
+                    'etiqueta' => 'Pedimento',
+                    'documentos' => Pedimento::visiblesPara($user)->where('estatus', 'enviado')
+                        ->with(['user:id,name', 'departamento:id,clave,nombre'])
+                        ->latest()->limit(50)->get(['id', 'folio', 'user_id', 'departamento_id']),
+                ],
+                [
+                    'tipo' => 'cove',
+                    'etiqueta' => 'COVE',
+                    'documentos' => Cove::visiblesPara($user)->where('estatus', 'enviado')
+                        ->with(['user:id,name', 'departamento:id,clave,nombre'])
+                        ->latest()->limit(50)->get(['id', 'folio', 'user_id', 'departamento_id']),
+                ],
+                [
+                    'tipo' => 'doda',
+                    'etiqueta' => 'DODA',
+                    'documentos' => Doda::visiblesPara($user)->where('estatus', 'enviado')
+                        ->with(['user:id,name', 'departamento:id,clave,nombre'])
+                        ->latest()->limit(50)->get(['id', 'folio', 'user_id', 'departamento_id']),
+                ],
+            ];
+            $iaDocuments = collect($iaDocumentGroups)->flatMap(fn (array $group) => $group['documentos']->map(
+                fn ($documento) => [
+                    'valor' => $group['tipo'].':'.$documento->id,
+                    'tipo' => $group['etiqueta'],
+                    'folio' => $documento->folio,
+                    'departamento_id' => $documento->departamento_id === null
+                        ? 'sin-departamento'
+                        : (string) $documento->departamento_id,
+                    'departamento' => $documento->departamento
+                        ? $documento->departamento->clave.' — '.$documento->departamento->nombre
+                        : 'Sin departamento',
+                    'capturista_id' => (string) $documento->user_id,
+                    'capturista' => $documento->user?->name ?? 'Capturista no disponible',
+                ]
+            ))->values();
             $agentStats = [
                 'pendientes' => Pedimento::visiblesPara($user)->where('estatus', 'enviado')->count()
                     + Cove::visiblesPara($user)->where('estatus', 'enviado')->count()
@@ -134,6 +178,7 @@ Route::middleware(['auth', 'verified'])->group(function () {
             'agentStats' => $agentStats ?? null,
             'agentHistorial' => $agentHistorial ?? collect(),
             'agentDepartamentos' => $agentDepartamentos ?? collect(),
+            'iaDocuments' => $iaDocuments,
         ]);
     })->name('dashboard');
 
@@ -174,6 +219,11 @@ Route::middleware(['auth', 'verified'])->group(function () {
         // Route::delete('/usuarios/{usuario}', [UsuarioController::class, 'destroy'])->name('usuarios.destroy');
         Route::post('/departamentos', [DepartamentoController::class, 'store'])->name('departamentos.store');
         Route::put('/departamentos/{departamento}', [DepartamentoController::class, 'update'])->name('departamentos.update');
+
+        // El análisis IA queda protegido por el rol y consulta el documento desde el scope de su agente.
+        Route::post('/documentos/analizar-ia', [AnalisisController::class, 'store'])
+            ->middleware('throttle:5,1')
+            ->name('documentos.analisis-ia');
     });
 
     // Capturista (+ admin/agente para supervisión)
