@@ -89,10 +89,13 @@ class RevisionController extends Controller
             $doc->load('pedimentos');
         }
 
+        $evento = $tipo === 'pedimento' && $doc->estatus === 'enviado' ? $this->ultimoEvento($doc) : null;
+
         return view('agente.revisiones.show', [
             'tipo' => $tipo,
             'doc' => $doc,
-            'dictamen' => $tipo === 'pedimento' && $doc->estatus === 'enviado' ? $this->dictamenActual($doc) : null,
+            'eventoId' => $evento?->id ?? 0,
+            'dictamen' => $this->esDictamen($evento) ? $evento : null,
         ]);
     }
 
@@ -115,7 +118,11 @@ class RevisionController extends Controller
             $adjunto = ['inlineData' => ['mimeType' => $archivo->mime_type, 'data' => base64_encode($bytes)]];
         }
         $contenido = $doc->makeHidden(['observaciones_revision'])->toJson(JSON_UNESCAPED_UNICODE);
-        $resultado = $ia->revisar($tipo, ['text' => $contenido], $adjunto);
+        try {
+            $resultado = $ia->revisar($tipo, ['text' => $contenido], $adjunto);
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            return redirect()->route('agente.revisiones.show', [$tipo, $id])->withErrors($error->errors());
+        }
         $estado = $resultado['valido'] ? 'validado' : 'devuelto';
 
         DB::transaction(function () use ($doc, $resultado, $tipo, $estado, $archivo) {
@@ -152,10 +159,14 @@ class RevisionController extends Controller
             ->with('status', $tipo === 'pedimento' ? 'Análisis listo. Revisa los hallazgos y decide si apruebas o devuelves el pedimento.' : "Dictamen de IA: {$estado}.");
     }
 
-    private function dictamenActual(Pedimento $doc): ?DocumentEvent
+    private function ultimoEvento(Pedimento $doc): ?DocumentEvent
     {
-        $ultimo = DocumentEvent::where('document_type', 'pedimento')->where('document_id', $doc->id)->latest('id')->first();
-        return $ultimo && in_array($ultimo->action, ['ia_favorable', 'ia_con_hallazgos'], true) ? $ultimo : null;
+        return DocumentEvent::where('document_type', 'pedimento')->where('document_id', $doc->id)->latest('id')->first();
+    }
+
+    private function esDictamen(?DocumentEvent $ultimo): bool
+    {
+        return $ultimo && in_array($ultimo->action, ['ia_favorable', 'ia_con_hallazgos'], true);
     }
 
     public function resolverPedimento(Request $request, int $id): RedirectResponse
@@ -163,19 +174,24 @@ class RevisionController extends Controller
         $data = $request->validate([
             'decision' => 'required|in:aprobar,devolver',
             'mensaje' => 'nullable|required_if:decision,devolver|string|max:2000',
-            'dictamen_id' => 'required|integer',
+            'dictamen_id' => 'nullable|required_if:decision,aprobar|integer',
+            'evento_id' => 'required_without:dictamen_id|integer|min:0',
         ]);
 
         DB::transaction(function () use ($data, $id) {
             $doc = Pedimento::visiblesPara(Auth::user())->lockForUpdate()->findOrFail($id);
-            $dictamen = $this->dictamenActual($doc);
-            abort_unless($doc->estatus === 'enviado' && $dictamen && $dictamen->id === (int) $data['dictamen_id'],
+            $evento = $this->ultimoEvento($doc);
+            $dictamen = $this->esDictamen($evento) ? $evento : null;
+            $vigente = isset($data['dictamen_id'])
+                ? $dictamen && $dictamen->id === (int) $data['dictamen_id']
+                : ! $dictamen && ($evento?->id ?? 0) === (int) $data['evento_id'];
+            abort_unless($doc->estatus === 'enviado' && $vigente,
                 409, 'El expediente cambió. Abre de nuevo el pedimento y revisa el dictamen vigente.');
 
             $aprobado = $data['decision'] === 'aprobar';
             $estado = $aprobado ? 'validado' : 'devuelto';
             $mensaje = trim($data['mensaje'] ?? '');
-            $notas = ($mensaje !== '' ? "Mensaje del agente:\n{$mensaje}\n\n" : '')."Hallazgos de IA:\n".$dictamen->observations;
+            $notas = ($mensaje !== '' ? "Mensaje del agente:\n{$mensaje}\n\n" : '').($dictamen ? "Hallazgos de IA:\n".$dictamen->observations : "Devolución manual sin dictamen de IA.");
             $doc->update([
                 'estatus' => $estado, 'validado_at' => $aprobado ? now() : null,
                 'revisado_por' => Auth::id(), 'observaciones_revision' => $notas,
@@ -188,7 +204,7 @@ class RevisionController extends Controller
         });
 
         return redirect()->route('agente.revisiones.show', ['pedimento', $id])
-            ->with('status', $data['decision'] === 'aprobar' ? 'Pedimento aprobado.' : 'Pedimento devuelto al capturista con tu mensaje y los hallazgos.');
+            ->with('status', $data['decision'] === 'aprobar' ? 'Pedimento aprobado.' : 'Pedimento devuelto al capturista con tus observaciones.');
     }
 
     private function collectDocuments(

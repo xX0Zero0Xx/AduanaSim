@@ -25,6 +25,31 @@ class DocumentHierarchyTest extends TestCase
         ]);
     }
 
+    public function test_agent_can_return_pedimento_with_a_message_after_gemini_503(): void
+    {
+        $agent = $this->createUser('agente');
+        $capturista = $this->createUser('capturista');
+        $doc = Pedimento::create([
+            'user_id' => $capturista->id, 'agente_id' => $agent->id,
+            'folio' => 'PT-MANUAL', 'estatus' => 'enviado',
+        ]);
+        config(['services.gemini.key' => 'prueba']);
+        Http::fake(['*' => Http::response([], 503)]);
+        $detalle = route('agente.revisiones.show', ['pedimento', $doc]);
+        $this->actingAs($agent)->post(route('agente.revisiones.validar', ['pedimento', $doc]))
+            ->assertRedirect($detalle)->assertSessionHasErrors(['ia' => 'Gemini (HTTP 503): El servicio de Gemini está temporalmente indisponible. Vuelve a intentarlo.']);
+        $this->get($detalle)->assertOk()->assertSee('Mensaje para')
+            ->assertSee('Devolver para corrección')->assertDontSee('Aprobar pedimento');
+        $resolver = route('agente.pedimentos.resolver', $doc);
+        $this->post($resolver, ['decision' => 'aprobar', 'evento_id' => 0])->assertSessionHasErrors('dictamen_id');
+        $data = ['decision' => 'devolver', 'mensaje' => 'Corrige el importe de la partida 1.'];
+        $this->post($resolver, $data + ['evento_id' => 999])->assertStatus(409);
+        $this->post($resolver, $data + ['evento_id' => 0])->assertRedirect($detalle);
+        $this->assertSame('devuelto', $doc->fresh()->estatus);
+        $this->actingAs($capturista)->get(route('capturista.pedimentos.show', $doc))
+            ->assertOk()->assertSee($data['mensaje'])->assertSee('Devolución manual sin dictamen de IA.');
+    }
+
     public function test_agents_are_isolated_and_cannot_open_another_agents_document(): void
     {
         $agentOne = $this->createUser('agente');
