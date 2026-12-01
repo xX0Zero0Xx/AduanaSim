@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Models\Cove;
 use App\Models\DocumentEvent;
 use App\Models\Pedimento;
+use App\Support\PdfRuntime;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -242,6 +243,7 @@ class CoveController extends Controller
     public function pdf(Cove $cove): Response
     {
         $this->authorizeVisible($cove);
+        PdfRuntime::assertAvailable();
         $cove->load(['facturas', 'mercancias', 'pedimento', 'user']);
 
         $pdf = Pdf::loadView('pdf.cove', ['cove' => $cove])

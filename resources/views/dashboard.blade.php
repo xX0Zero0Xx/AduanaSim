@@ -45,6 +45,11 @@
     ];
 
     $panel = $configuracion[$rol];
+    if ($rol === 'capturista' && ! ($pedimentoCompletado ?? false)) {
+        $panel['tabs'] = array_values(array_filter($panel['tabs'], fn ($item) =>
+            ! in_array($item['id'], ['cove', 'doda'], true) || ($moduleSettings[$item['id']] ?? true)
+        ));
+    }
 @endphp
 
 <x-app-layout>
@@ -171,13 +176,12 @@
                                     'icono' => $data[2],
                                     'mensaje' => 'Todavía no hay registros para mostrar.'
                                 ])
-                            @else
-                                @include('dashboard.partials.estado-vacio', [
-                                    'titulo' => $data[0],
-                                    'descripcion' => $data[1],
-                                    'icono' => $data[2],
-                                    'mensaje' => 'Todavía no hay registros para mostrar.'
-                                ])
+                            @elseif ($key === 'modulos')
+                                @include('dashboard.partials.roles.admin.modulos', ['moduleSettings' => $moduleSettings])
+                            @elseif ($key === 'catalogos')
+                                @include('dashboard.partials.roles.admin.catalogos', ['files' => $catalogFiles])
+                            @elseif ($key === 'auditoria')
+                                @include('dashboard.partials.roles.admin.actividad', ['events' => $adminEvents])
                             @endif
                         </div>
 
@@ -269,6 +273,17 @@
                                             </table>
                                         </div>
                                     @endif
+                                @elseif ($data['mode'] === 'usuarios')
+                                    @if (($agentCapturistas ?? collect())->isEmpty())
+                                        <div class="aduana-empty-state"><strong>Sin capturistas asignados</strong><p>Crea un departamento y registra capturistas para comenzar.</p></div>
+                                    @else
+                                        <div class="aduana-table-wrap"><table class="aduana-table"><thead><tr><th>Capturista</th><th>Departamento</th><th>Pedimentos por validar</th><th></th></tr></thead><tbody>
+                                            @foreach ($agentCapturistas as $capturista)
+                                                <tr><td><a class="aduana-link" href="{{ route('agente.usuarios.show', $capturista) }}"><strong>{{ $capturista->name }}</strong></a></td><td>{{ $capturista->departamento?->clave ?? '—' }}</td><td><strong>{{ $capturista->pedimentos_por_validar }}</strong></td><td><a class="aduana-link" href="{{ route('agente.usuarios.show', $capturista) }}">Ver historial</a></td></tr>
+                                            @endforeach
+                                        </tbody></table></div>
+                                    @endif
+                                    <a href="{{ route('agente.usuarios.index') }}" class="aduana-btn aduana-btn--primary" style="margin-top:1rem">Administrar departamentos y capturistas</a>
                                 @else
                                     @if ($deps->isEmpty())
                                         <div class="aduana-empty-state">

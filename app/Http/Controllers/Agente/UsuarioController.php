@@ -4,12 +4,15 @@ namespace App\Http\Controllers\Agente;
 
 use App\Http\Controllers\Controller;
 use App\Models\Departamento;
+use App\Models\AiDocument;
 use App\Models\User;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Str;
+use App\Support\ActivityLogger;
 use Illuminate\View\View;
 
 class UsuarioController extends Controller
@@ -29,6 +32,7 @@ class UsuarioController extends Controller
             ->where('rol', 'capturista')
             ->when(! $actor->isAdmin(), fn ($q) => $q->where('agente_id', $actor->id))
             ->with('departamento')
+            ->withCount(['pedimentos as pedimentos_por_validar' => fn ($q) => $q->where('estatus', 'enviado')])
             ->when($departamentoId, fn ($q) => $q->where('departamento_id', $departamentoId))
             ->orderBy('name')
             ->get();
@@ -71,7 +75,7 @@ class UsuarioController extends Controller
             $data['apellido_paterno']
         );
 
-        User::create([
+        $capturista = User::create([
             'name' => $nombreCompleto,
             'email' => $email,
             'password' => Hash::make(self::DEFAULT_PASSWORD),
@@ -81,6 +85,7 @@ class UsuarioController extends Controller
             'agente_id' => $departamento->agente_id,
             'email_verified_at' => now(),
         ]);
+        ActivityLogger::record('created', 'Capturistas', 'Creó al capturista «'.$nombreCompleto.'».', ['target_user_id' => $capturista->id]);
 
         return back()->with(
             'status',
@@ -107,14 +112,22 @@ class UsuarioController extends Controller
         $usuario->agente_id = $departamento->agente_id;
         $usuario->activo = $request->boolean('activo', $usuario->activo);
         $usuario->save();
+        ActivityLogger::record('updated', 'Capturistas', 'Editó al capturista «'.$usuario->name.'».', ['target_user_id' => $usuario->id]);
 
         return back()->with('status', 'Usuario actualizado.');
     }
 
-    /** El agente no elimina usuarios. */
     public function destroy(User $usuario): RedirectResponse
     {
-        abort(403, 'El agente no puede eliminar usuarios.');
+        abort_unless($usuario->rol === 'capturista', 403);
+        $actor = Auth::user();
+        abort_unless($actor->isAdmin() || $usuario->agente_id === $actor->id, 403);
+        $name = $usuario->name;
+        ActivityLogger::record('deleted', 'Capturistas', 'Eliminó al capturista «'.$name.'» y sus documentos asociados.', ['target_user_id' => $usuario->id]);
+        AiDocument::where('user_id', $usuario->id)->pluck('path')->each(fn ($path) => Storage::disk('local')->delete($path));
+        $usuario->delete();
+
+        return redirect()->route('agente.usuarios.index')->with('status', "Capturista {$name} y sus documentos eliminados.");
     }
 
     private function generarEmailUnico(string $nombre, string $apellido): string

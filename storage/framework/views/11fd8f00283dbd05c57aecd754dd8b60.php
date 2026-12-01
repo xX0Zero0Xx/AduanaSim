@@ -45,6 +45,11 @@
     ];
 
     $panel = $configuracion[$rol];
+    if ($rol === 'capturista' && ! ($pedimentoCompletado ?? false)) {
+        $panel['tabs'] = array_values(array_filter($panel['tabs'], fn ($item) =>
+            ! in_array($item['id'], ['cove', 'doda'], true) || ($moduleSettings[$item['id']] ?? true)
+        ));
+    }
 ?>
 
 <?php if (isset($component)) { $__componentOriginal9ac128a9029c0e4701924bd2d73d7f54 = $component; } ?>
@@ -181,13 +186,12 @@
                                     'icono' => $data[2],
                                     'mensaje' => 'Todavía no hay registros para mostrar.'
                                 ], array_diff_key(get_defined_vars(), ['__data' => 1, '__path' => 1]))->render(); ?>
-                            <?php else: ?>
-                                <?php echo $__env->make('dashboard.partials.estado-vacio', [
-                                    'titulo' => $data[0],
-                                    'descripcion' => $data[1],
-                                    'icono' => $data[2],
-                                    'mensaje' => 'Todavía no hay registros para mostrar.'
-                                ], array_diff_key(get_defined_vars(), ['__data' => 1, '__path' => 1]))->render(); ?>
+                            <?php elseif($key === 'modulos'): ?>
+                                <?php echo $__env->make('dashboard.partials.roles.admin.modulos', ['moduleSettings' => $moduleSettings], array_diff_key(get_defined_vars(), ['__data' => 1, '__path' => 1]))->render(); ?>
+                            <?php elseif($key === 'catalogos'): ?>
+                                <?php echo $__env->make('dashboard.partials.roles.admin.catalogos', ['files' => $catalogFiles], array_diff_key(get_defined_vars(), ['__data' => 1, '__path' => 1]))->render(); ?>
+                            <?php elseif($key === 'auditoria'): ?>
+                                <?php echo $__env->make('dashboard.partials.roles.admin.actividad', ['events' => $adminEvents], array_diff_key(get_defined_vars(), ['__data' => 1, '__path' => 1]))->render(); ?>
                             <?php endif; ?>
                         </div>
 
@@ -279,6 +283,17 @@
                                             </table>
                                         </div>
                                     <?php endif; ?>
+                                <?php elseif($data['mode'] === 'usuarios'): ?>
+                                    <?php if(($agentCapturistas ?? collect())->isEmpty()): ?>
+                                        <div class="aduana-empty-state"><strong>Sin capturistas asignados</strong><p>Crea un departamento y registra capturistas para comenzar.</p></div>
+                                    <?php else: ?>
+                                        <div class="aduana-table-wrap"><table class="aduana-table"><thead><tr><th>Capturista</th><th>Departamento</th><th>Pedimentos por validar</th><th></th></tr></thead><tbody>
+                                            <?php $__currentLoopData = $agentCapturistas; $__env->addLoop($__currentLoopData); foreach($__currentLoopData as $capturista): $__env->incrementLoopIndices(); $loop = $__env->getLastLoop(); ?>
+                                                <tr><td><a class="aduana-link" href="<?php echo e(route('agente.usuarios.show', $capturista)); ?>"><strong><?php echo e($capturista->name); ?></strong></a></td><td><?php echo e($capturista->departamento?->clave ?? '—'); ?></td><td><strong><?php echo e($capturista->pedimentos_por_validar); ?></strong></td><td><a class="aduana-link" href="<?php echo e(route('agente.usuarios.show', $capturista)); ?>">Ver historial</a></td></tr>
+                                            <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
+                                        </tbody></table></div>
+                                    <?php endif; ?>
+                                    <a href="<?php echo e(route('agente.usuarios.index')); ?>" class="aduana-btn aduana-btn--primary" style="margin-top:1rem">Administrar departamentos y capturistas</a>
                                 <?php else: ?>
                                     <?php if($deps->isEmpty()): ?>
                                         <div class="aduana-empty-state">
@@ -526,4 +541,5 @@
 <?php if (isset($__componentOriginal9ac128a9029c0e4701924bd2d73d7f54)): ?>
 <?php $component = $__componentOriginal9ac128a9029c0e4701924bd2d73d7f54; ?>
 <?php unset($__componentOriginal9ac128a9029c0e4701924bd2d73d7f54); ?>
-<?php endif; ?><?php /**PATH C:\Users\lenovo\OneDrive\Escritorio\MAMADASIM 2\AduanaSim\resources\views/dashboard.blade.php ENDPATH**/ ?>
+<?php endif; ?>
+<?php /**PATH C:\Users\lenovo\OneDrive\Escritorio\MAMADASIM 2\AduanaSim\resources\views/dashboard.blade.php ENDPATH**/ ?>

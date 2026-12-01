@@ -1,176 +1,35 @@
 <x-app-layout>
-    <div class="aduana-dashboard">
-        <section class="aduana-module-view" style="max-width:1100px;margin:0 auto">
-            <div class="aduana-module-view__heading" style="align-items:center">
-                <div style="text-align:center;width:100%">
-                    <span class="aduana-eyebrow aduana-eyebrow--muted">Organización</span>
-                    <h3 style="margin-top:4px">Usuarios capturista</h3>
-                    <p style="max-width:520px;margin:6px auto 0;color:#94a3b8">
-                        Crea un departamento y luego registra capturistas. El correo y la contraseña se generan automáticamente.
-                    </p>
-                </div>
-            </div>
-            <div style="text-align:center;margin-bottom:1.25rem">
-                <a href="{{ route('dashboard', ['tab' => 'usuarios']) }}" class="aduana-btn aduana-btn--ghost">← Volver al panel</a>
-            </div>
+    <div class="aduana-dashboard"><section class="aduana-module-view" x-data="{deleteUrl:'',deleteLabel:'',deleteKind:'',ask(url,label,kind){this.deleteUrl=url;this.deleteLabel=label;this.deleteKind=kind},close(){this.deleteUrl=''}}" @keydown.escape.window="close()">
+        <div class="aduana-module-view__heading"><div><span class="aduana-eyebrow aduana-eyebrow--muted">ORGANIZACIÓN · AGENTE</span><h3>Departamentos y capturistas</h3><p>Administra tus departamentos, consulta los pedimentos enviados y accede al historial de cada capturista.</p></div><a href="{{ route('dashboard', ['tab' => 'usuarios']) }}" class="aduana-btn aduana-btn--ghost">← Volver al panel</a></div>
+        @if (session('status'))<div class="aduana-alert aduana-alert--ok">{{ session('status') }}</div>@endif
+        @if (session('error'))<div class="aduana-alert aduana-alert--danger">{{ session('error') }}</div>@endif
+        @if ($errors->any())<div class="aduana-alert aduana-alert--danger"><ul>@foreach ($errors->all() as $error)<li>{{ $error }}</li>@endforeach</ul></div>@endif
 
-            @if (session('status'))
-                <div class="aduana-alert aduana-alert--ok" style="max-width:720px;margin:0 auto 1rem">{{ session('status') }}</div>
-            @endif
-            @if ($errors->any())
-                <div class="aduana-alert aduana-alert--danger" style="max-width:720px;margin:0 auto 1rem">
-                    <ul style="margin:0;padding-left:1.1rem">@foreach($errors->all() as $e)<li>{{ $e }}</li>@endforeach</ul>
-                </div>
-            @endif
+        <div class="aduana-choice-grid" style="margin-bottom:1.5rem">
+            <article class="aduana-choice-card"><span class="aduana-module-card__kicker">PASO 1</span><h4>Crear departamento</h4><form method="POST" action="{{ route('agente.departamentos.store') }}" class="aduana-form-stack">@csrf<div><label class="aduana-label">Clave</label><input class="aduana-input" name="clave" required maxlength="40" value="{{ old('clave') }}" placeholder="8MSC9"></div><div><label class="aduana-label">Nombre</label><input class="aduana-input" name="nombre" required maxlength="120" value="{{ old('nombre') }}"></div><div><label class="aduana-label">Descripción</label><input class="aduana-input" name="descripcion" maxlength="500" value="{{ old('descripcion') }}"></div><button class="aduana-btn aduana-btn--primary" type="submit">Crear departamento</button></form></article>
+            <article class="aduana-choice-card"><span class="aduana-module-card__kicker">PASO 2</span><h4>Crear capturista</h4>
+                @if ($departamentos->where('activo', true)->isEmpty())<p>Primero crea un departamento activo.</p>
+                @else <form method="POST" action="{{ route('agente.usuarios.store') }}" class="aduana-form-stack">@csrf<div><label class="aduana-label">Primer nombre</label><input class="aduana-input" name="primer_nombre" required value="{{ old('primer_nombre') }}"></div><div><label class="aduana-label">Segundo nombre</label><input class="aduana-input" name="segundo_nombre" value="{{ old('segundo_nombre') }}"></div><div><label class="aduana-label">Apellido paterno</label><input class="aduana-input" name="apellido_paterno" required value="{{ old('apellido_paterno') }}"></div><div><label class="aduana-label">Apellido materno</label><input class="aduana-input" name="apellido_materno" required value="{{ old('apellido_materno') }}"></div><div><label class="aduana-label">Departamento</label><select name="departamento_id" class="aduana-input" required><option value="">Seleccionar</option>@foreach ($departamentos->where('activo', true) as $dep)<option value="{{ $dep->id }}" @selected((string)old('departamento_id', $departamentoId)===(string)$dep->id)>{{ $dep->clave }} — {{ $dep->nombre }}</option>@endforeach</select></div><button class="aduana-btn aduana-btn--primary" type="submit">Crear capturista</button><small>Contraseña inicial: AduanaSim@UPTex2026</small></form>@endif
+            </article>
+        </div>
 
-            {{-- Tarjetas simétricas --}}
-            <div style="display:grid;grid-template-columns:1fr 1fr;gap:1.25rem;align-items:stretch;max-width:1000px;margin:0 auto">
-                {{-- Departamento --}}
-                <article class="aduana-module-card" style="margin:0;display:flex;flex-direction:column;min-height:100%;height:100%;box-sizing:border-box">
-                    <span class="aduana-module-card__kicker">PASO 1</span>
-                    <h4 style="margin:6px 0 4px">Nuevo departamento</h4>
-                    <p style="font-size:0.85rem;color:#94a3b8;margin-bottom:1rem;min-height:2.4em">Ejemplo de clave: <strong>8MSC9</strong></p>
-
-                    <form method="POST" action="{{ route('agente.departamentos.store') }}" class="aduana-form-stack" style="flex:1;display:flex;flex-direction:column">
-                        @csrf
-                        <div>
-                            <label class="aduana-label">Clave</label>
-                            <input type="text" name="clave" class="aduana-input" required maxlength="40" value="{{ old('clave') }}" placeholder="8MSC9">
-                        </div>
-                        <div>
-                            <label class="aduana-label">Nombre</label>
-                            <input type="text" name="nombre" class="aduana-input" required value="{{ old('nombre') }}" placeholder="Grupo matutino">
-                        </div>
-                        <div>
-                            <label class="aduana-label">Descripción (opcional)</label>
-                            <input type="text" name="descripcion" class="aduana-input" value="{{ old('descripcion') }}">
-                        </div>
-                        <div style="flex:1"></div>
-                        <button type="submit" class="aduana-btn aduana-btn--primary" style="width:100%;margin-top:auto">Crear departamento</button>
-                    </form>
-{{--
-                    <div style="margin-top:1.25rem;padding-top:1rem;border-top:1px solid rgba(148,163,184,0.2)">
-                        <strong style="font-size:0.85rem">Departamentos</strong>
-                        @if ($departamentos->isEmpty())
-                            <p style="font-size:0.85rem;color:#94a3b8;margin-top:0.5rem">Aún no hay departamentos.</p>
-                        @else
-                            <ul class="aduana-simple-list" style="margin-top:0.5rem">
-                                @foreach ($departamentos as $dep)
-                                    <li>
-                                        <strong>{{ $dep->clave }}</strong> — {{ $dep->nombre }}
-                                        <small style="color:#94a3b8">({{ $dep->users()->where('rol','capturista')->count() }} capt.)</small>
-                                    </li>
-                                @endforeach
-                            </ul>
-                        @endif
-                    </div>
---}}
+        <h4>Mis departamentos</h4>
+        @if ($departamentos->isEmpty())<p>Aún no hay departamentos.</p>@else
+            <div class="aduana-choice-grid" style="margin-bottom:1.5rem">@foreach ($departamentos as $dep)
+                <article class="aduana-choice-card"><span class="aduana-module-card__kicker">{{ $dep->clave }} · {{ $dep->capturistas()->count() }} capturista(s)</span><h4>{{ $dep->nombre }}</h4><p>{{ $dep->descripcion ?: 'Sin descripción' }} · {{ $dep->activo ? 'Activo' : 'Inactivo' }}</p>
+                    <details><summary class="aduana-link" style="cursor:pointer">Editar departamento</summary><form method="POST" action="{{ route('agente.departamentos.update', $dep) }}" class="aduana-form-stack" style="margin-top:.75rem">@csrf @method('PUT')<div><label class="aduana-label">Nombre</label><input class="aduana-input" name="nombre" required maxlength="120" value="{{ $dep->nombre }}"></div><div><label class="aduana-label">Descripción</label><input class="aduana-input" name="descripcion" maxlength="500" value="{{ $dep->descripcion }}"></div><label><input type="hidden" name="activo" value="0"><input type="checkbox" name="activo" value="1" @checked($dep->activo)> Departamento activo</label><button class="aduana-btn" type="submit">Guardar</button></form></details>
+                    <button type="button" class="aduana-btn aduana-btn--ghost" style="margin-top:.7rem" @click="ask(@js(route('agente.departamentos.destroy',$dep)),@js($dep->clave),'departamento')">Eliminar departamento</button>
                 </article>
+            @endforeach</div>
+        @endif
 
-                {{-- Capturista --}}
-                <article class="aduana-module-card" style="margin:0;display:flex;flex-direction:column;min-height:100%;height:100%;box-sizing:border-box">
-                    <span class="aduana-module-card__kicker">PASO 2</span>
-                    <h4 style="margin:6px 0 4px">Nuevo capturista</h4>
-                    <p style="font-size:0.85rem;color:#94a3b8;margin-bottom:1rem;min-height:2.4em">
-                        {{-- Correo: <code>nombre.apellido@aduanasim.com</code><br> --}}
-                        Contraseña: <code>AduanaSim@UPTex2026</code>
-                    </p>
+        <div style="display:flex;justify-content:space-between;align-items:end;gap:1rem;flex-wrap:wrap"><div><h4>Capturistas</h4><p>Abre un nombre para consultar su historial y los pedimentos que tiene por validar.</p></div><form method="GET"><select name="departamento_id" class="aduana-input" onchange="this.form.submit()"><option value="">Todos los departamentos</option>@foreach ($departamentos as $dep)<option value="{{ $dep->id }}" @selected((string)$departamentoId===(string)$dep->id)>{{ $dep->clave }} — {{ $dep->nombre }}</option>@endforeach</select></form></div>
+        @if ($capturistas->isEmpty())<div class="aduana-empty-state"><strong>Sin capturistas</strong><p>Registra uno desde el formulario superior.</p></div>@else
+            <div class="aduana-table-wrap"><table class="aduana-table"><thead><tr><th>Capturista</th><th>Correo</th><th>Departamento</th><th>Pedimentos por validar</th><th>Estado</th><th>Acciones</th></tr></thead><tbody>@foreach ($capturistas as $u)
+                <tr><td><a class="aduana-link" href="{{ route('agente.usuarios.show',$u) }}"><strong>{{ $u->name }}</strong></a></td><td>{{ $u->email }}</td><td>{{ $u->departamento?->clave ?? '—' }}</td><td>{{ $u->pedimentos_por_validar }}</td><td>{{ $u->activo ? 'Activo' : 'Suspendido' }}</td><td><details><summary class="aduana-link" style="cursor:pointer">Editar</summary><form method="POST" action="{{ route('agente.usuarios.update',$u) }}" class="aduana-form-stack" style="min-width:250px">@csrf @method('PUT')<input class="aduana-input" name="name" required value="{{ $u->name }}"><select class="aduana-input" name="departamento_id" required>@foreach ($departamentos as $dep)<option value="{{ $dep->id }}" @selected($u->departamento_id===$dep->id)>{{ $dep->clave }}</option>@endforeach</select><label><input type="hidden" name="activo" value="0"><input type="checkbox" name="activo" value="1" @checked($u->activo)> Activo</label><button class="aduana-btn" type="submit">Guardar cambios</button></form></details><button type="button" class="aduana-btn aduana-btn--ghost" @click="ask(@js(route('agente.usuarios.destroy',$u)),@js($u->name),'capturista')">Eliminar</button></td></tr>
+            @endforeach</tbody></table></div>
+        @endif
 
-                    @if ($departamentos->where('activo', true)->isEmpty())
-                        <div class="aduana-empty-state" style="padding:1.5rem 0.5rem;flex:1;display:flex;flex-direction:column;justify-content:center">
-                            <strong>Crea un departamento primero</strong>
-                            <p style="font-size:0.85rem">Sin departamento no se puede registrar capturistas.</p>
-                        </div>
-                    @else
-                        <form method="POST" action="{{ route('agente.usuarios.store') }}" class="aduana-form-stack" style="flex:1;display:flex;flex-direction:column">
-                            @csrf
-                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">
-                                <div>
-                                    <label class="aduana-label">Primer nombre *</label>
-                                    <input type="text" name="primer_nombre" class="aduana-input" required value="{{ old('primer_nombre') }}" placeholder="Juan">
-                                </div>
-                                <div>
-                                    <label class="aduana-label">Segundo nombre</label>
-                                    <input type="text" name="segundo_nombre" class="aduana-input" value="{{ old('segundo_nombre') }}" placeholder="Opcional">
-                                </div>
-                            </div>
-                            <div style="display:grid;grid-template-columns:1fr 1fr;gap:0.75rem">
-                                <div>
-                                    <label class="aduana-label">Apellido paterno *</label>
-                                    <input type="text" name="apellido_paterno" class="aduana-input" required value="{{ old('apellido_paterno') }}" placeholder="Pérez">
-                                </div>
-                                <div>
-                                    <label class="aduana-label">Apellido materno *</label>
-                                    <input type="text" name="apellido_materno" class="aduana-input" required value="{{ old('apellido_materno') }}" placeholder="García">
-                                </div>
-                            </div>
-                            <div>
-                                <label class="aduana-label">Departamento *</label>
-                                <select name="departamento_id" class="aduana-input" required>
-                                    <option value="">Seleccionar…</option>
-                                    @foreach ($departamentos->where('activo', true) as $dep)
-                                        <option value="{{ $dep->id }}" @selected((string)old('departamento_id', $departamentoId)===(string)$dep->id)>
-                                            {{ $dep->clave }} — {{ $dep->nombre }}
-                                        </option>
-                                    @endforeach
-                                </select>
-                            </div>
-                            <div style="flex:1"></div>
-                            <button type="submit" class="aduana-btn aduana-btn--primary" style="width:100%;margin-top:auto">Crear capturista</button>
-                        </form>
-                    @endif
-                </article>
-            </div>
-
-            {{-- Lista --}}
-            <div style="max-width:1000px;margin:2rem auto 0">
-                <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:0.75rem">
-                    <div>
-                        <h4 style="margin:0">Capturistas registrados</h4>
-                        <p style="margin:4px 0 0;font-size:0.85rem;color:#94a3b8">Filtra por departamento</p>
-                    </div>
-                    <form method="GET" class="aduana-filter-bar" style="margin:0">
-                        <select name="departamento_id" class="aduana-input" onchange="this.form.submit()">
-                            <option value="">Todos los departamentos</option>
-                            @foreach ($departamentos as $dep)
-                                <option value="{{ $dep->id }}" @selected((string)$departamentoId === (string)$dep->id)>
-                                    {{ $dep->clave }} — {{ $dep->nombre }}
-                                </option>
-                            @endforeach
-                        </select>
-                    </form>
-                </div>
-
-                @if ($capturistas->isEmpty())
-                    <div class="aduana-empty-state">
-                        <strong>Sin capturistas</strong>
-                        <p>Crea un departamento y luego un usuario capturista.</p>
-                    </div>
-                @else
-                    <div class="aduana-table-wrap">
-                        <table class="aduana-table">
-                            <thead>
-                                <tr>
-                                    <th>Nombre</th>
-                                    <th>Correo</th>
-                                    <th>Departamento</th>
-                                    <th>Estado</th>
-                                </tr>
-                            </thead>
-                            <tbody>
-                                @foreach ($capturistas as $u)
-                                    <tr>
-                                        <td><strong>{{ $u->name }}</strong></td>
-                                        <td>{{ $u->email }}</td>
-                                        <td>{{ $u->departamento?->clave ?? '—' }}</td>
-                                        <td>{{ $u->activo ? 'Activo' : 'Suspendido' }}</td>
-                                    </tr>
-                                @endforeach
-                            </tbody>
-                        </table>
-                    </div>
-                @endif
-            </div>
-        </section>
-    </div>
+        <div x-cloak x-show="deleteUrl" x-transition.opacity @click.self="close()" style="position:fixed;inset:0;z-index:1000;background:rgba(15,23,42,.62);display:flex;align-items:center;justify-content:center;padding:1rem"><div role="dialog" aria-modal="true" style="width:min(100%,480px);background:#fff;border-radius:1rem;padding:1.5rem;box-shadow:0 25px 80px rgba(0,0,0,.3)"><span class="aduana-eyebrow aduana-eyebrow--muted">CONFIRMAR ELIMINACIÓN</span><h3 x-text="deleteKind==='departamento'?'¿Seguro que desea eliminar el departamento?':'¿Seguro que desea eliminar al capturista?'" style="margin:.6rem 0"></h3><p x-text="deleteLabel"></p><p x-show="deleteKind==='departamento'">Las cuentas de capturista y sus pedimentos se conservarán, pero quedarán sin departamento.</p><p x-show="deleteKind==='capturista'">También se eliminarán los pedimentos y archivos asociados a esta cuenta.</p><form method="POST" :action="deleteUrl">@csrf @method('DELETE')<div style="display:flex;justify-content:flex-end;gap:.7rem;margin-top:1.2rem"><button type="button" class="aduana-btn aduana-btn--ghost" @click="close()">Cancelar</button><button type="submit" class="aduana-btn aduana-btn--primary">Eliminar</button></div></form></div></div>
+    </section></div>
 </x-app-layout>

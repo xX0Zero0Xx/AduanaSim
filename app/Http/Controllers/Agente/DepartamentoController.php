@@ -7,6 +7,7 @@ use App\Models\Departamento;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use App\Support\ActivityLogger;
 
 class DepartamentoController extends Controller
 {
@@ -21,7 +22,7 @@ class DepartamentoController extends Controller
             'clave.unique' => 'Ya existe un departamento con esa clave.',
         ]);
 
-        Departamento::create([
+        $departamento = Departamento::create([
             'clave' => strtoupper(trim($data['clave'])),
             'nombre' => $data['nombre'],
             'descripcion' => $data['descripcion'] ?? null,
@@ -29,6 +30,7 @@ class DepartamentoController extends Controller
             'created_by' => Auth::id(),
             'agente_id' => Auth::user()->isAdmin() ? null : Auth::id(),
         ]);
+        ActivityLogger::record('created', 'Departamentos', 'Creó el departamento «'.$departamento->clave.'».', ['department_id' => $departamento->id]);
 
         return back()->with('status', "Departamento {$data['clave']} creado.");
     }
@@ -48,7 +50,20 @@ class DepartamentoController extends Controller
             'descripcion' => $data['descripcion'] ?? null,
             'activo' => $request->boolean('activo', $departamento->activo),
         ]);
+        ActivityLogger::record('updated', 'Departamentos', 'Editó el departamento «'.$departamento->clave.'».', ['department_id' => $departamento->id]);
 
         return back()->with('status', 'Departamento actualizado.');
+    }
+
+    public function destroy(Departamento $departamento): RedirectResponse
+    {
+        $actor = Auth::user();
+        abort_unless($actor->isAdmin() || $departamento->agente_id === $actor->id, 403);
+        $clave = $departamento->clave;
+        $capturistas = $departamento->capturistas()->count();
+        ActivityLogger::record('deleted', 'Departamentos', 'Eliminó el departamento «'.$clave.'»; '.$capturistas.' capturista(s) quedaron sin departamento.', ['department_id' => $departamento->id]);
+        $departamento->delete();
+
+        return redirect()->route('agente.usuarios.index')->with('status', "Departamento {$clave} eliminado. Las cuentas de capturista y sus pedimentos se conservaron.");
     }
 }

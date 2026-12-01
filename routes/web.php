@@ -3,6 +3,10 @@
 use App\Http\Controllers\Agente\DepartamentoController;
 use App\Http\Controllers\Agente\RevisionController;
 use App\Http\Controllers\Agente\UsuarioController;
+use App\Http\Controllers\Admin\ActivityController;
+use App\Http\Controllers\Admin\CatalogController;
+use App\Http\Controllers\Admin\ModuleController;
+use App\Http\Controllers\AiDocumentController;
 use App\Http\Controllers\Capturista\CoveController;
 use App\Http\Controllers\Capturista\DodaController;
 use App\Http\Controllers\Capturista\HistorialController;
@@ -14,8 +18,13 @@ use App\Models\Departamento;
 use App\Models\Doda;
 use App\Models\Pedimento;
 use App\Models\User;
+use App\Models\ActivityLog;
+use App\Models\DocumentEvent;
+use App\Models\ModuleSetting;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Schema;
 
 Route::get('/', function () {
     return view('welcome');
@@ -80,8 +89,52 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
         }
 
+        $capturistaPedimentos = $user->isCapturista()
+            ? Pedimento::where('user_id', $user->id)->where('estatus', 'enviado')->latest()->get(['id', 'folio', 'tipo'])
+            : collect();
+        $capturistaAiDocuments = $user->isCapturista()
+            ? \App\Models\AiDocument::with('pedimento:id,folio')->where('user_id', $user->id)->latest()->limit(20)->get()
+            : collect();
+
+        $moduleSettings = [
+            'cove' => ModuleSetting::enabled('cove'),
+            'doda' => ModuleSetting::enabled('doda'),
+        ];
+        $pedimentoCompletado = $user->isCapturista()
+            && Pedimento::where('user_id', $user->id)->where('estatus', 'validado')->exists();
+        $catalogFiles = collect(File::files(base_path('Documentacion')))
+            ->filter(fn ($file) => strtolower($file->getExtension()) === 'pdf')
+            ->map(fn ($file) => [
+                'name' => $file->getFilename(),
+                'path' => $file->getFilename(),
+                'url' => route('admin.catalogos.show', ['filename' => $file->getFilename()]),
+            ])
+            ->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE)
+            ->values();
+        $adminEvents = collect();
+        if ($user->isAdmin()) {
+            $manual = ActivityLog::with('user')->latest()->limit(150)->get()->map(fn ($event) => [
+                'user' => $event->user?->name ?? 'Usuario eliminado',
+                'action' => $event->action,
+                'module' => $event->module,
+                'description' => $event->description,
+                'created_at' => $event->created_at,
+            ]);
+            $documents = DocumentEvent::with('user')->latest()->limit(150)->get()->map(fn ($event) => [
+                'user' => $event->user?->name ?? 'Usuario eliminado',
+                'action' => $event->action,
+                'module' => strtoupper($event->document_type),
+                'description' => $event->document_type.' · '.$event->action.' · documento #'.$event->document_id
+                    .($event->from_status || $event->to_status ? ' · '.($event->from_status ?? '—').' → '.($event->to_status ?? '—') : '')
+                    .($event->observations ? ' · '.$event->observations : ''),
+                'created_at' => $event->created_at,
+            ]);
+            $adminEvents = $manual->concat($documents)->sortByDesc('created_at')->take(200)->values();
+        }
+
         $agentHistorial = collect();
         $agentDepartamentos = collect();
+        $agentCapturistas = collect();
         if ($user->isAgente() || $user->isAdmin()) {
             $agentStats = [
                 'pendientes' => Pedimento::visiblesPara($user)->where('estatus', 'enviado')->count()
@@ -122,6 +175,12 @@ Route::middleware(['auth', 'verified'])->group(function () {
                 ->when(! $user->isAdmin(), fn ($q) => $q->where('agente_id', $user->id))
                 ->orderBy('clave')
                 ->get();
+            $agentCapturistas = User::where('rol', 'capturista')
+                ->when(! $user->isAdmin(), fn ($q) => $q->where('agente_id', $user->id))
+                ->with('departamento')
+                ->withCount(['pedimentos as pedimentos_por_validar' => fn ($q) => $q->where('estatus', 'enviado')])
+                ->orderBy('name')
+                ->get();
         } else {
             $agentStats = null;
         }
@@ -134,6 +193,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
             'agentStats' => $agentStats ?? null,
             'agentHistorial' => $agentHistorial ?? collect(),
             'agentDepartamentos' => $agentDepartamentos ?? collect(),
+            'moduleSettings' => $moduleSettings,
+            'catalogFiles' => $catalogFiles,
+            'adminEvents' => $adminEvents,
+            'pedimentoCompletado' => $pedimentoCompletado,
+            'capturistaPedimentos' => $capturistaPedimentos,
+            'capturistaAiDocuments' => $capturistaAiDocuments,
+            'agentCapturistas' => $agentCapturistas,
         ]);
     })->name('dashboard');
 
@@ -143,6 +209,10 @@ Route::middleware(['auth', 'verified'])->group(function () {
 
     // Admin
     Route::middleware('role:admin')->prefix('admin')->name('admin.')->group(function () {
+        Route::patch('/modulos/{module}', [ModuleController::class, 'update'])->name('modulos.update');
+        Route::get('/catalogos/pdf/{filename}', [CatalogController::class, 'show'])->where('filename', '.*')->name('catalogos.show');
+        Route::get('/catalogos', [CatalogController::class, 'index'])->name('catalogos.index');
+        Route::get('/actividad', [ActivityController::class, 'index'])->name('actividad.index');
         Route::post('/usuarios', [UserController::class, 'store'])->name('usuarios.store');
         Route::put('/usuarios/{usuario}', [UserController::class, 'update'])->name('usuarios.update');
         Route::patch('/usuarios/{usuario}/suspend', [UserController::class, 'suspend'])->name('usuarios.suspend');
@@ -170,10 +240,13 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::get('/usuarios', [UsuarioController::class, 'index'])->name('usuarios.index');
         Route::post('/usuarios', [UsuarioController::class, 'store'])->name('usuarios.store');
         Route::put('/usuarios/{usuario}', [UsuarioController::class, 'update'])->name('usuarios.update');
-        // Agente no elimina usuarios
-        // Route::delete('/usuarios/{usuario}', [UsuarioController::class, 'destroy'])->name('usuarios.destroy');
+        Route::delete('/usuarios/{usuario}', [UsuarioController::class, 'destroy'])->name('usuarios.destroy');
         Route::post('/departamentos', [DepartamentoController::class, 'store'])->name('departamentos.store');
         Route::put('/departamentos/{departamento}', [DepartamentoController::class, 'update'])->name('departamentos.update');
+        Route::delete('/departamentos/{departamento}', [DepartamentoController::class, 'destroy'])->name('departamentos.destroy');
+        Route::get('/usuarios/{usuario}', [AiDocumentController::class, 'history'])->name('usuarios.show');
+        Route::post('/validaciones/{aiDocument}/analizar', [AiDocumentController::class, 'analyze'])->name('validaciones.analyze');
+        Route::get('/validaciones/{aiDocument}/archivo', [AiDocumentController::class, 'file'])->name('validaciones.file');
     });
 
     // Capturista (+ admin/agente para supervisión)
@@ -182,16 +255,20 @@ Route::middleware(['auth', 'verified'])->group(function () {
         Route::resource('pedimentos', PedimentoController::class);
         Route::post('pedimentos/{pedimento}/enviar', [PedimentoController::class, 'enviar'])->name('pedimentos.enviar');
         Route::get('pedimentos/{pedimento}/pdf/{formato?}', [PedimentoController::class, 'pdf'])->name('pedimentos.pdf');
-        Route::get('coves/{cove}/pdf', [CoveController::class, 'pdf'])->name('coves.pdf');
-        Route::get('dodas/{doda}/pdf', [DodaController::class, 'pdf'])->name('dodas.pdf');
+        Route::middleware('module:cove')->group(function () {
+            Route::get('coves/{cove}/pdf', [CoveController::class, 'pdf'])->name('coves.pdf');
+            Route::resource('coves', CoveController::class);
+            Route::post('coves/{cove}/enviar', [CoveController::class, 'enviar'])->name('coves.enviar');
+        });
 
-        Route::resource('coves', CoveController::class);
-        Route::post('coves/{cove}/enviar', [CoveController::class, 'enviar'])->name('coves.enviar');
-
-        Route::resource('dodas', DodaController::class);
-        Route::post('dodas/{doda}/enviar', [DodaController::class, 'enviar'])->name('dodas.enviar');
+        Route::middleware('module:doda')->group(function () {
+            Route::get('dodas/{doda}/pdf', [DodaController::class, 'pdf'])->name('dodas.pdf');
+            Route::resource('dodas', DodaController::class);
+            Route::post('dodas/{doda}/enviar', [DodaController::class, 'enviar'])->name('dodas.enviar');
+        });
 
         Route::get('historial', [HistorialController::class, 'index'])->name('historial.index');
+        Route::post('validador-ia', [AiDocumentController::class, 'store'])->name('validador-ia.store');
     });
 });
 
