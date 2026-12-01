@@ -57,6 +57,13 @@
             <p>Vista rápida en el panel (sin salir).</p>
             <button type="button" class="aduana-text-action" @click="tab = 'historial'">Ver historial <span>→</span></button>
         </article>
+        <article class="aduana-module-card">
+            <div class="aduana-module-card__icon aduana-module-card__icon--teal">✧</div>
+            <span class="aduana-module-card__kicker">ASISTENCIA A LA REVISIÓN</span>
+            <h4>Validación asistida por IA</h4>
+            <p>Obtén recomendaciones de Gemini para documentos enviados a revisión.</p>
+            <button type="button" class="aduana-text-action" @click="tab = 'modulo-ia'">Abrir módulo <span>→</span></button>
+        </article>
     </div>
 </section>
 <?php /**PATH /home/lozada/AduanaSim/resources/views/dashboard/partials/roles/agente/inicio.blade.php ENDPATH**/ ?>

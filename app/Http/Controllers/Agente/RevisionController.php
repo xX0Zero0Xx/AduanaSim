@@ -98,14 +98,22 @@ class RevisionController extends Controller
     {
         $doc = $this->resolve($tipo, $id);
         abort_unless($doc->estatus === 'enviado', 422, 'Solo se pueden validar documentos en estatus enviado.');
+
+        $data = $request->validate([
+            'dictamen' => ['required', 'in:validado'],
+            'observaciones_revision' => ['nullable', 'string', 'max:2000'],
+        ], [
+            'dictamen.required' => 'Selecciona Válido antes de confirmar la revisión.',
+        ]);
+
         $previousStatus = $doc->estatus;
 
-        DB::transaction(function () use ($doc, $request, $previousStatus) {
+        DB::transaction(function () use ($doc, $data, $previousStatus) {
             $doc->update([
                 'estatus' => 'validado',
                 'validado_at' => now(),
                 'revisado_por' => Auth::id(),
-                'observaciones_revision' => $request->input('observaciones_revision'),
+                'observaciones_revision' => $data['observaciones_revision'] ?? null,
             ]);
 
             DocumentEvent::create([
@@ -115,7 +123,7 @@ class RevisionController extends Controller
                 'action' => 'approved',
                 'from_status' => $previousStatus,
                 'to_status' => 'validado',
-                'observations' => $request->input('observaciones_revision'),
+                'observations' => $data['observaciones_revision'] ?? null,
             ]);
         });
 
@@ -126,14 +134,17 @@ class RevisionController extends Controller
 
     public function devolver(Request $request, string $tipo, int $id): RedirectResponse
     {
+        $doc = $this->resolve($tipo, $id);
+        abort_unless(in_array($doc->estatus, ['enviado', 'validado'], true), 422, 'No se puede devolver este documento.');
+
         $data = $request->validate([
+            'dictamen' => ['required', 'in:devuelto'],
             'observaciones_revision' => ['required', 'string', 'min:5', 'max:2000'],
         ], [
+            'dictamen.required' => 'Selecciona No válido antes de devolver el documento.',
             'observaciones_revision.required' => 'Debes indicar observaciones para devolver el documento.',
         ]);
 
-        $doc = $this->resolve($tipo, $id);
-        abort_unless(in_array($doc->estatus, ['enviado', 'validado'], true), 422, 'No se puede devolver este documento.');
         $previousStatus = $doc->estatus;
 
         DB::transaction(function () use ($doc, $data, $previousStatus) {

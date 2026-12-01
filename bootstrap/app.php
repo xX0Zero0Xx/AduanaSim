@@ -13,6 +13,7 @@ return Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware): void {
+        $middleware->trustProxies(at: '*'); // cosa para que jale sin mamadas en la web creo xd
         $middleware->alias([
             'role' => EnsureUserHasRole::class,
         ]);

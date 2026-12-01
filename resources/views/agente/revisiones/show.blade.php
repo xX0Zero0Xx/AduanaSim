@@ -245,33 +245,119 @@
                 </div>
             @endif
 
-            {{-- ACCIONES DE REVISIÓN DEL AGENTE --}}
+            {{-- DICTAMEN DE REVISIÓN DEL AGENTE --}}
             @if ($doc->estatus === 'enviado')
-                <div class="aduana-role-section-title mt-6">
-                    <div><h4>Dictamen de revisión</h4></div>
-                </div>
+                <section
+                    class="mt-8 space-y-5 rounded-xl border border-slate-200 bg-slate-50 p-5 sm:p-6"
+                    aria-labelledby="dictamen-title"
+                    x-data="{ dictamen: @js(old('dictamen', '')) }"
+                >
+                    <div>
+                        <span class="aduana-eyebrow aduana-eyebrow--muted">DECISIÓN DEL AGENTE</span>
+                        <h4 id="dictamen-title" class="mt-1 text-lg font-semibold text-slate-800">Dictamen de revisión</h4>
+                        <p class="mt-1 text-sm text-slate-600">Selecciona primero si el documento es válido o no válido. Después se habilitarán los campos correspondientes.</p>
+                    </div>
 
-                <div class="aduana-choice-grid mt-3">
-                    <form method="POST" action="{{ route('agente.revisiones.validar', [$tipo, $doc->id]) }}" class="aduana-choice-card space-y-3">
+                    <fieldset class="grid grid-cols-1 gap-3 sm:grid-cols-2">
+                        <legend class="sr-only">Selecciona el resultado de la revisión</legend>
+                        <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-emerald-200 bg-white p-4 transition hover:bg-emerald-50">
+                            <input
+                                type="radio"
+                                name="dictamen_selector"
+                                value="validado"
+                                x-model="dictamen"
+                                class="mt-1 border-slate-300 text-emerald-700 focus:ring-emerald-600"
+                            >
+                            <span>
+                                <span class="block font-semibold text-emerald-800">Válido</span>
+                                <span class="mt-1 block text-sm text-slate-600">El documento cumple con la revisión y puede validarse.</span>
+                            </span>
+                        </label>
+                        <label class="flex cursor-pointer items-start gap-3 rounded-lg border border-rose-200 bg-white p-4 transition hover:bg-rose-50">
+                            <input
+                                type="radio"
+                                name="dictamen_selector"
+                                value="devuelto"
+                                x-model="dictamen"
+                                class="mt-1 border-slate-300 text-rose-700 focus:ring-rose-600"
+                            >
+                            <span>
+                                <span class="block font-semibold text-rose-800">No válido</span>
+                                <span class="mt-1 block text-sm text-slate-600">El documento requiere correcciones y observaciones.</span>
+                            </span>
+                        </label>
+                    </fieldset>
+
+                    @if ($errors->has('dictamen'))
+                        <p role="alert" class="text-sm text-red-700">{{ $errors->first('dictamen') }}</p>
+                    @endif
+
+                    <p x-cloak x-show="!dictamen" class="rounded-lg border border-slate-200 bg-white p-4 text-sm text-slate-600">
+                        Elige una de las dos opciones para continuar con la revisión.
+                    </p>
+
+                    <form
+                        method="POST"
+                        action="{{ route('agente.revisiones.validar', [$tipo, $doc->id]) }}"
+                        x-cloak
+                        x-show="dictamen === 'validado'"
+                        class="space-y-4 rounded-lg border border-emerald-200 bg-white p-5"
+                    >
                         @csrf
-                        <h4>Validar documento</h4>
-                        <p>Marca este documento como validado y registra observaciones si lo consideras necesario.</p>
-                        <div>
-                            <label class="block text-xs mb-1" for="obs-validar">Observaciones (opcional)</label>
-                            <textarea id="obs-validar" name="observaciones" rows="2" class="w-full rounded border border-slate-700 bg-slate-900/60 p-2 text-sm">{{ old('observaciones') }}</textarea>
-                        </div>
-                        <button type="submit" class="aduana-btn aduana-btn--primary">Validar documento</button>
+                        <fieldset :disabled="dictamen !== 'validado'" class="space-y-4">
+                            <input type="hidden" name="dictamen" value="validado">
+                            <div>
+                                <h5 class="font-semibold text-emerald-800">Validar documento</h5>
+                                <p class="mt-1 text-sm text-slate-600">Puedes dejar una observación opcional para el historial.</p>
+                            </div>
+                            <div>
+                                <label class="mb-1 block text-sm font-medium text-slate-700" for="obs-validar">Observaciones (opcional)</label>
+                                <textarea
+                                    id="obs-validar"
+                                    name="observaciones_revision"
+                                    rows="3"
+                                    maxlength="2000"
+                                    class="w-full rounded-lg border-slate-300 text-sm focus:border-emerald-600 focus:ring-emerald-600"
+                                >{{ old('observaciones_revision') }}</textarea>
+                                @if ($errors->has('observaciones_revision') && old('dictamen') === 'validado')
+                                    <p role="alert" class="mt-1 text-sm text-red-700">{{ $errors->first('observaciones_revision') }}</p>
+                                @endif
+                            </div>
+                            <button type="submit" class="aduana-btn aduana-btn--primary">Confirmar como válido</button>
+                        </fieldset>
                     </form>
 
-                    <form method="POST" action="{{ route('agente.revisiones.devolver', [$tipo, $doc->id]) }}" class="aduana-choice-card space-y-3">
+                    <form
+                        method="POST"
+                        action="{{ route('agente.revisiones.devolver', [$tipo, $doc->id]) }}"
+                        x-cloak
+                        x-show="dictamen === 'devuelto'"
+                        class="space-y-4 rounded-lg border border-rose-200 bg-white p-5"
+                    >
                         @csrf
-                        <h4>Devolver a corrección</h4>
-                        <p>Regresa el documento al capturista con el motivo de devolución para que lo corrija.</p>
-                        <div>
-                            <label class="block text-xs mb-1" for="obs-devolver">Motivo de devolución</label>
-                            <textarea id="obs-devolver" name="observaciones" rows="2" required class="w-full rounded border border-slate-700 bg-slate-900/60 p-2 text-sm">{{ old('observaciones') }}</textarea>
-                        </div>
-                        <button type="submit" class="aduana-btn aduana-btn--danger">Devolver documento</button>
+                        <fieldset :disabled="dictamen !== 'devuelto'" class="space-y-4">
+                            <input type="hidden" name="dictamen" value="devuelto">
+                            <div>
+                                <h5 class="font-semibold text-rose-800">Devolver con observaciones</h5>
+                                <p class="mt-1 text-sm text-slate-600">Indica con claridad qué debe corregir el capturista.</p>
+                            </div>
+                            <div>
+                                <label class="mb-1 block text-sm font-medium text-slate-700" for="obs-devolver">Observaciones para corrección</label>
+                                <textarea
+                                    id="obs-devolver"
+                                    name="observaciones_revision"
+                                    rows="4"
+                                    minlength="5"
+                                    maxlength="2000"
+                                    required
+                                    class="w-full rounded-lg border-slate-300 text-sm focus:border-rose-600 focus:ring-rose-600"
+                                >{{ old('dictamen') === 'devuelto' ? old('observaciones_revision') : '' }}</textarea>
+                                @if ($errors->has('observaciones_revision') && old('dictamen') === 'devuelto')
+                                    <p role="alert" class="mt-1 text-sm text-red-700">{{ $errors->first('observaciones_revision') }}</p>
+                                @endif
+                            </div>
+                            <button type="submit" class="aduana-btn aduana-btn--danger">Devolver a corrección</button>
+                        </fieldset>
                     </form>
                 </div>
             @endif

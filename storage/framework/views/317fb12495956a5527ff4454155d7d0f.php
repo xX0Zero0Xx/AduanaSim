@@ -54,8 +54,8 @@
                         </option>
                     <?php endforeach; $__env->popLoop(); $loop = $__env->getLastLoop(); ?>
                 </select>
-                <input type="date" name="fecha_desde" value="<?php echo e($fechaDesde); ?>" class="aduana-input">
-                <input type="date" name="fecha_hasta" value="<?php echo e($fechaHasta); ?>" class="aduana-input">
+                <!-- <input type="date" name="fecha_desde" value="<?php echo e($fechaDesde); ?>" class="aduana-input">
+                <input type="date" name="fecha_hasta" value="<?php echo e($fechaHasta); ?>" class="aduana-input"> -->
                 <button class="aduana-btn" type="submit">Filtrar</button>
             </form>
 
