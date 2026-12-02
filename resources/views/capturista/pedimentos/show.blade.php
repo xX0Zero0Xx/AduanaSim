@@ -46,7 +46,7 @@
             @if ($pedimento->observaciones_revision)
                 <div class="aduana-alert aduana-alert--warn">
                     <strong>Observaciones de revisión:</strong>
-                    <p>{{ $pedimento->observaciones_revision }}</p>
+                    <p style="white-space:pre-wrap">{{ $pedimento->observaciones_revision }}</p>
                 </div>
             @endif
 

@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Capturista;
 use App\Http\Controllers\Controller;
 use App\Models\DocumentEvent;
 use App\Models\Pedimento;
+use App\Support\PdfRuntime;
 use Barryvdh\DomPDF\Facade\Pdf;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -217,6 +218,7 @@ class PedimentoController extends Controller
     public function pdf(Pedimento $pedimento, string $formato = 'tradicional'): Response
     {
         $this->authorizeVisible($pedimento);
+        PdfRuntime::assertAvailable();
         $pedimento->load('partidas');
 
         $formato = $formato === 'simplificado' ? 'simplificado' : 'tradicional';

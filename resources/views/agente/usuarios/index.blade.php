@@ -122,6 +122,24 @@
                 </article>
             </div>
 
+            <section class="aduana-module-card">
+                <h4>Administrar departamentos</h4>
+                @foreach ($departamentos as $dep)
+                    <details><summary>{{ $dep->etiqueta() }}</summary>
+                        <form class="aduana-form-stack" method="POST" action="{{ route('agente.departamentos.update', $dep) }}">
+                            @csrf @method('PUT')
+                            <label>Nombre <input class="aduana-input" required maxlength="120" name="nombre" value="{{ $dep->nombre }}"></label>
+                            <label>Descripción <textarea class="aduana-input" maxlength="500" name="descripcion">{{ $dep->descripcion }}</textarea></label>
+                            <button class="aduana-btn">Guardar cambios</button>
+                        </form>
+                        @include('agente.usuarios.eliminar', [
+                            'pregunta' => '¿Seguro que desea eliminar el departamento '.$dep->clave.'?',
+                            'detalle' => 'Se eliminarán sus capturistas y sus documentos de práctica.',
+                            'url' => route('agente.departamentos.destroy', $dep),
+                        ])
+                    </details>
+                @endforeach
+            </section>
             {{-- Lista --}}
             <div style="max-width:1000px;margin:2rem auto 0">
                 <div style="display:flex;flex-wrap:wrap;align-items:center;justify-content:space-between;gap:0.75rem;margin-bottom:0.75rem">
@@ -154,16 +172,33 @@
                                     <th>Nombre</th>
                                     <th>Correo</th>
                                     <th>Departamento</th>
-                                    <th>Estado</th>
+                                    <th>Estado</th><th>Acciones</th>
                                 </tr>
                             </thead>
                             <tbody>
                                 @foreach ($capturistas as $u)
                                     <tr>
-                                        <td><strong>{{ $u->name }}</strong></td>
+                                        <td><a class="aduana-link" href="{{ route('agente.usuarios.historial', $u) }}">{{ $u->name }}</a></td>
                                         <td>{{ $u->email }}</td>
                                         <td>{{ $u->departamento?->clave ?? '—' }}</td>
                                         <td>{{ $u->activo ? 'Activo' : 'Suspendido' }}</td>
+                                        <td><details><summary>Editar</summary>
+                                            <form class="aduana-form-stack" method="POST" action="{{ route('agente.usuarios.update', $u) }}">
+                                                @csrf @method('PUT')
+                                                <label>Nombre <input name="name" required maxlength="120" value="{{ $u->name }}"></label>
+                                                <label>Departamento <select name="departamento_id" required>
+                                                    @foreach ($departamentos as $dep)
+                                                        <option value="{{ $dep->id }}" @selected($u->departamento_id == $dep->id)>{{ $dep->nombre }}</option>
+                                                    @endforeach
+                                                </select></label>
+                                                <button class="aduana-btn">Guardar cambios</button>
+                                            </form></details>
+                                            @include('agente.usuarios.eliminar', [
+                                                'pregunta' => '¿Eliminar a '.$u->name.'?',
+                                                'detalle' => 'Se eliminarán la cuenta y sus documentos de práctica.',
+                                                'url' => route('agente.usuarios.destroy', $u),
+                                            ])
+                                        </td>
                                     </tr>
                                 @endforeach
                             </tbody>

@@ -57,7 +57,7 @@
             @if (!empty($doc->observaciones_revision))
                 <div class="aduana-alert aduana-alert--warn">
                     <strong>Observaciones de revisión:</strong>
-                    <p>{{ $doc->observaciones_revision }}</p>
+                    <p style="white-space:pre-wrap">{{ $doc->observaciones_revision }}</p>
                 </div>
             @endif
 
@@ -247,33 +247,34 @@
 
             {{-- ACCIONES DE REVISIÓN DEL AGENTE --}}
             @if ($doc->estatus === 'enviado')
-                <div class="aduana-role-section-title mt-6">
-                    <div><h4>Dictamen de revisión</h4></div>
-                </div>
-
-                <div class="aduana-choice-grid mt-3">
-                    <form method="POST" action="{{ route('agente.revisiones.validar', [$tipo, $doc->id]) }}" class="aduana-choice-card space-y-3">
-                        @csrf
-                        <h4>Validar documento</h4>
-                        <p>Marca este documento como validado y registra observaciones si lo consideras necesario.</p>
-                        <div>
-                            <label class="block text-xs mb-1" for="obs-validar">Observaciones (opcional)</label>
-                            <textarea id="obs-validar" name="observaciones" rows="2" class="w-full rounded border border-slate-700 bg-slate-900/60 p-2 text-sm">{{ old('observaciones') }}</textarea>
-                        </div>
-                        <button type="submit" class="aduana-btn aduana-btn--primary">Validar documento</button>
-                    </form>
-
-                    <form method="POST" action="{{ route('agente.revisiones.devolver', [$tipo, $doc->id]) }}" class="aduana-choice-card space-y-3">
-                        @csrf
-                        <h4>Devolver a corrección</h4>
-                        <p>Regresa el documento al capturista con el motivo de devolución para que lo corrija.</p>
-                        <div>
-                            <label class="block text-xs mb-1" for="obs-devolver">Motivo de devolución</label>
-                            <textarea id="obs-devolver" name="observaciones" rows="2" required class="w-full rounded border border-slate-700 bg-slate-900/60 p-2 text-sm">{{ old('observaciones') }}</textarea>
-                        </div>
-                        <button type="submit" class="aduana-btn aduana-btn--danger">Devolver documento</button>
-                    </form>
-                </div>
+                <form method="POST" action="{{ route('agente.revisiones.validar', [$tipo, $doc->id]) }}">
+                    @csrf
+                    <button class="aduana-btn aduana-btn--primary">Validar con IA</button>
+                </form>
+                @if ($tipo === 'pedimento')
+                    <section class="aduana-module-card">
+                        @if ($dictamen)
+                        <h4>{{ $dictamen->action === 'ia_favorable' ? 'IA · Revisión favorable' : 'IA · Correcciones sugeridas' }}</h4>
+                        <p style="white-space:pre-wrap">{{ $dictamen->observations }}</p>
+                        @else
+                            <p>Puedes reintentar el análisis o devolver este pedimento con tus propias observaciones.</p>
+                        @endif
+                        <form method="POST" action="{{ route('agente.pedimentos.resolver', $doc) }}" class="aduana-form-stack">
+                            @csrf
+                            <input type="hidden" name="dictamen_id" value="{{ $dictamen?->id }}">
+                            <input type="hidden" name="evento_id" value="{{ $eventoId }}">
+                            <label for="mensaje">Mensaje para {{ $doc->user?->name }} (obligatorio para devolver)</label>
+                            <textarea id="mensaje" name="mensaje" rows="4" maxlength="2000" class="aduana-input">{{ old('mensaje') }}</textarea>
+                            <p>El capturista recibirá tu mensaje y, si están disponibles, los hallazgos de IA en el detalle de este pedimento.</p>
+                            <div>
+                                <button name="decision" value="devolver" class="aduana-btn">Devolver para corrección</button>
+                                @if ($dictamen)
+                                <button name="decision" value="aprobar" class="aduana-btn aduana-btn--primary">Aprobar pedimento</button>
+                                @endif
+                            </div>
+                        </form>
+                    </section>
+                @endif
             @endif
         </section>
     </div>

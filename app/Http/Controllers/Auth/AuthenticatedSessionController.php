@@ -7,6 +7,7 @@ use App\Http\Requests\Auth\LoginRequest;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
+use App\Support\ActivityLogger;
 use Illuminate\View\View;
 
 class AuthenticatedSessionController extends Controller
@@ -27,6 +28,7 @@ class AuthenticatedSessionController extends Controller
         $request->authenticate();
 
         $request->session()->regenerate();
+        ActivityLogger::record('login', 'Acceso', 'Inicio de sesión.');
 
         return redirect()->intended(route('dashboard', absolute: false));
     }
@@ -36,6 +38,7 @@ class AuthenticatedSessionController extends Controller
      */
     public function destroy(Request $request): RedirectResponse
     {
+        ActivityLogger::record('logout', 'Acceso', 'Cierre de sesión.');
         Auth::guard('web')->logout();
 
         $request->session()->invalidate();

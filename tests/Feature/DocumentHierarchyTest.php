@@ -7,6 +7,7 @@ use App\Models\Departamento;
 use App\Models\Doda;
 use App\Models\Pedimento;
 use App\Models\User;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -22,6 +23,31 @@ class DocumentHierarchyTest extends TestCase
             'email_verified_at' => now(),
             'departamento_id' => $departamento?->id,
         ]);
+    }
+
+    public function test_agent_can_return_pedimento_with_a_message_after_gemini_503(): void
+    {
+        $agent = $this->createUser('agente');
+        $capturista = $this->createUser('capturista');
+        $doc = Pedimento::create([
+            'user_id' => $capturista->id, 'agente_id' => $agent->id,
+            'folio' => 'PT-MANUAL', 'estatus' => 'enviado',
+        ]);
+        config(['services.gemini.key' => 'prueba']);
+        Http::fake(['*' => Http::response([], 503)]);
+        $detalle = route('agente.revisiones.show', ['pedimento', $doc]);
+        $this->actingAs($agent)->post(route('agente.revisiones.validar', ['pedimento', $doc]))
+            ->assertRedirect($detalle)->assertSessionHasErrors(['ia' => 'Gemini (HTTP 503): El servicio de Gemini está temporalmente indisponible. Vuelve a intentarlo.']);
+        $this->get($detalle)->assertOk()->assertSee('Mensaje para')
+            ->assertSee('Devolver para corrección')->assertDontSee('Aprobar pedimento');
+        $resolver = route('agente.pedimentos.resolver', $doc);
+        $this->post($resolver, ['decision' => 'aprobar', 'evento_id' => 0])->assertSessionHasErrors('dictamen_id');
+        $data = ['decision' => 'devolver', 'mensaje' => 'Corrige el importe de la partida 1.'];
+        $this->post($resolver, $data + ['evento_id' => 999])->assertStatus(409);
+        $this->post($resolver, $data + ['evento_id' => 0])->assertRedirect($detalle);
+        $this->assertSame('devuelto', $doc->fresh()->estatus);
+        $this->actingAs($capturista)->get(route('capturista.pedimentos.show', $doc))
+            ->assertOk()->assertSee($data['mensaje'])->assertSee('Devolución manual sin dictamen de IA.');
     }
 
     public function test_agents_are_isolated_and_cannot_open_another_agents_document(): void
@@ -195,11 +221,6 @@ class DocumentHierarchyTest extends TestCase
             $this->actingAs($actor)
                 ->post(route('agente.revisiones.validar', ['pedimento', $pedimento->id]))
                 ->assertNotFound();
-            $this->actingAs($actor)
-                ->post(route('agente.revisiones.devolver', ['pedimento', $pedimento->id]), [
-                    'observaciones_revision' => 'Observacion ajena',
-                ])
-                ->assertNotFound();
         }
     }
 
@@ -315,14 +336,30 @@ class DocumentHierarchyTest extends TestCase
             'to_status' => 'enviado',
         ]);
 
+        config(['services.gemini.key' => 'prueba']);
+        $secuencia = Http::fakeSequence();
+        foreach ([false, true] as $valido) {
+            $dictamen = ['valido' => $valido, 'observaciones' => $valido ? 'Correcto' : 'Agregar documento soporte'];
+            $secuencia->push(['candidates' => [[
+                'finishReason' => 'STOP', 'content' => ['parts' => [['text' => json_encode($dictamen)]]],
+            ]]]);
+        }
         $this->actingAs($agent)
-            ->post(route('agente.revisiones.devolver', ['pedimento', $pedimento->id]), [
-                'observaciones_revision' => 'Agregar documento soporte',
-            ])
+            ->post(route('agente.revisiones.validar', ['pedimento', $pedimento->id]))
             ->assertRedirect();
         $pedimento->refresh();
-        $this->assertSame('devuelto', $pedimento->estatus);
-        $this->assertSame('Agregar documento soporte', $pedimento->observaciones_revision);
+        $this->assertSame('enviado', $pedimento->estatus);
+        $dictamen = \App\Models\DocumentEvent::where('action', 'ia_con_hallazgos')->sole();
+        $resolver = route('agente.pedimentos.resolver', $pedimento);
+        $this->get(route('agente.revisiones.show', ['pedimento', $pedimento]))->assertOk()->assertSee('Agregar documento soporte');
+        $this->post($resolver, ['decision' => 'devolver', 'dictamen_id' => $dictamen->id])->assertSessionHasErrors('mensaje');
+        $datos = ['decision' => 'devolver', 'mensaje' => 'Revisa la factura', 'dictamen_id' => $dictamen->id];
+        $this->actingAs($this->createUser('agente'))->post($resolver, $datos)->assertNotFound();
+        $this->actingAs($agent)->post($resolver, $datos)->assertRedirect();
+        $this->post($resolver, $datos)->assertStatus(409);
+        $this->assertSame('devuelto', $pedimento->fresh()->estatus);
+        $this->actingAs($capturista)->get(route('capturista.pedimentos.show', $pedimento))
+            ->assertOk()->assertSee('Revisa la factura')->assertSee('Agregar documento soporte');
 
         $this->actingAs($capturista)
             ->post(route('capturista.pedimentos.enviar', $pedimento))
@@ -335,6 +372,11 @@ class DocumentHierarchyTest extends TestCase
                 'observaciones_revision' => 'Correcto',
             ])
             ->assertRedirect();
+        $pedimento->refresh();
+        $this->assertSame('enviado', $pedimento->estatus);
+        $nuevoDictamen = \App\Models\DocumentEvent::where('action', 'ia_favorable')->sole();
+        $this->post($resolver, $datos)->assertStatus(409);
+        $this->post($resolver, ['decision' => 'aprobar', 'dictamen_id' => $nuevoDictamen->id])->assertRedirect();
         $pedimento->refresh();
         $this->assertSame('validado', $pedimento->estatus);
         $this->assertSame($agent->id, $pedimento->revisado_por);

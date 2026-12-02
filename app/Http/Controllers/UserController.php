@@ -9,10 +9,13 @@ linea 43 contraseña segura o algo asi xd no me acuerdo
 namespace App\Http\Controllers;
 
 use App\Models\User;
+use App\Models\AiDocument;
+use App\Support\ActivityLogger;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\Validator;
 use Illuminate\Validation\Rule;
 
@@ -58,6 +61,7 @@ class UserController extends Controller
             'activo' => true,
             'email_verified_at' => now(),
         ]);
+        ActivityLogger::record('created', 'Usuarios', 'Creó la cuenta «'.$user->name.'» ('.$user->rol.').', ['target_user_id' => $user->id]);
 
         return $this->usersRedirect()->with('status', "Usuario «{$user->name}» creado. Correo asignado: {$user->email}.");
     }
@@ -87,6 +91,7 @@ class UserController extends Controller
         }
 
         $usuario->update($validated);
+        ActivityLogger::record('updated', 'Usuarios', 'Editó la cuenta «'.$usuario->name.'».', ['target_user_id' => $usuario->id]);
 
         return $this->usersRedirect()->with('status', 'Usuario actualizado correctamente.');
     }
@@ -105,6 +110,7 @@ class UserController extends Controller
         }
 
         $usuario->update(['activo' => false]);
+        ActivityLogger::record('suspended', 'Usuarios', 'Suspendió la cuenta «'.$usuario->name.'».', ['target_user_id' => $usuario->id]);
 
         return $this->usersRedirect()->with('status', "Usuario «{$usuario->name}» suspendido.");
     }
@@ -112,6 +118,7 @@ class UserController extends Controller
     public function activate(User $usuario): RedirectResponse
     {
         $usuario->update(['activo' => true]);
+        ActivityLogger::record('activated', 'Usuarios', 'Reactivó la cuenta «'.$usuario->name.'».', ['target_user_id' => $usuario->id]);
 
         return $this->usersRedirect()->with('status', "Usuario «{$usuario->name}» reactivado.");
     }
@@ -131,6 +138,8 @@ class UserController extends Controller
         }
 
         $name = $usuario->name;
+        ActivityLogger::record('deleted', 'Usuarios', 'Eliminó la cuenta «'.$name.'».', ['target_user_id' => $usuario->id]);
+        AiDocument::where('user_id', $usuario->id)->pluck('path')->each(fn ($path) => Storage::disk('local')->delete($path));
         $usuario->delete();
 
         return $this->usersRedirect()->with('status', "Usuario «{$name}» eliminado.");

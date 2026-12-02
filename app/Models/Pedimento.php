@@ -115,6 +115,11 @@ class Pedimento extends Model
         return $this->hasMany(PedimentoPartida::class)->orderBy('secuencia');
     }
 
+    public function aiDocuments(): HasMany
+    {
+        return $this->hasMany(AiDocument::class)->latest();
+    }
+
     public function coves(): HasMany
     {
         return $this->hasMany(Cove::class);

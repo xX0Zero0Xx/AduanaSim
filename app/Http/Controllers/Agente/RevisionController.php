@@ -9,6 +9,7 @@ use App\Models\DocumentEvent;
 use App\Models\Doda;
 use App\Models\Pedimento;
 use App\Models\User;
+use App\Services\ValidadorIa;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
@@ -88,76 +89,122 @@ class RevisionController extends Controller
             $doc->load('pedimentos');
         }
 
+        $evento = $tipo === 'pedimento' && $doc->estatus === 'enviado' ? $this->ultimoEvento($doc) : null;
+
         return view('agente.revisiones.show', [
             'tipo' => $tipo,
             'doc' => $doc,
+            'eventoId' => $evento?->id ?? 0,
+            'dictamen' => $this->esDictamen($evento) ? $evento : null,
         ]);
     }
 
-    public function validar(Request $request, string $tipo, int $id): RedirectResponse
+    public function validar(ValidadorIa $ia, string $tipo, int $id): RedirectResponse
     {
         $doc = $this->resolve($tipo, $id);
-        abort_unless($doc->estatus === 'enviado', 422, 'Solo se pueden validar documentos en estatus enviado.');
-        $previousStatus = $doc->estatus;
+        abort_unless($doc->estatus === 'enviado', 409, 'Este documento ya no está pendiente.');
+        $doc->load(match ($tipo) {
+            'pedimento' => ['partidas'],
+            'cove' => ['facturas', 'mercancias', 'pedimento'],
+            'doda' => ['pedimentos'],
+        });
+        $archivo = $doc instanceof Pedimento ? $doc->aiDocuments()->orderByDesc('id')->first() : null;
+        $adjunto = null;
+        if ($archivo) {
+            $bytes = \Illuminate\Support\Facades\Storage::disk('local')->get($archivo->path);
+            if ($bytes === null) {
+                throw \Illuminate\Validation\ValidationException::withMessages(['ia' => 'No se pudo leer la evidencia adjunta.']);
+            }
+            $adjunto = ['inlineData' => ['mimeType' => $archivo->mime_type, 'data' => base64_encode($bytes)]];
+        }
+        $contenido = $doc->makeHidden(['observaciones_revision'])->toJson(JSON_UNESCAPED_UNICODE);
+        try {
+            $resultado = $ia->revisar($tipo, ['text' => $contenido], $adjunto);
+        } catch (\Illuminate\Validation\ValidationException $error) {
+            return redirect()->route('agente.revisiones.show', [$tipo, $id])->withErrors($error->errors());
+        }
+        $estado = $resultado['valido'] ? 'validado' : 'devuelto';
 
-        DB::transaction(function () use ($doc, $request, $previousStatus) {
-            $doc->update([
-                'estatus' => 'validado',
-                'validado_at' => now(),
+        DB::transaction(function () use ($doc, $resultado, $tipo, $estado, $archivo) {
+            $actual = $doc->newQuery()->visiblesPara(Auth::user())->lockForUpdate()->findOrFail($doc->id);
+            abort_unless($actual->estatus === 'enviado' && $doc->getRawOriginal('updated_at') === $actual->getRawOriginal('updated_at'),
+                409, 'El documento cambió durante la revisión. Actualiza el historial.');
+            if ($actual instanceof Pedimento) {
+                abort_unless($actual->aiDocuments()->orderByDesc('id')->value('id') === $archivo?->id,
+                    409, 'Se adjuntó otra evidencia durante la revisión. Vuelve a validar con IA.');
+            }
+            $archivo?->update(['analysis' => $resultado['observaciones'], 'analyzed_by' => Auth::id(), 'analyzed_at' => now()]);
+            if ($actual instanceof Pedimento) {
+                DocumentEvent::create([
+                    'document_type' => 'pedimento', 'document_id' => $doc->id, 'user_id' => Auth::id(),
+                    'action' => $resultado['valido'] ? 'ia_favorable' : 'ia_con_hallazgos',
+                    'from_status' => 'enviado', 'to_status' => 'enviado', 'observations' => $resultado['observaciones'],
+                ]);
+                return;
+            }
+            $actual->update([
+                'estatus' => $estado,
+                'validado_at' => $resultado['valido'] ? now() : null,
                 'revisado_por' => Auth::id(),
-                'observaciones_revision' => $request->input('observaciones_revision'),
+                'observaciones_revision' => $resultado['observaciones'],
             ]);
-
             DocumentEvent::create([
-                'document_type' => $doc instanceof Pedimento ? 'pedimento' : ($doc instanceof Cove ? 'cove' : 'doda'),
-                'document_id' => $doc->id,
-                'user_id' => Auth::id(),
-                'action' => 'approved',
-                'from_status' => $previousStatus,
-                'to_status' => 'validado',
-                'observations' => $request->input('observaciones_revision'),
+                'document_type' => $tipo, 'document_id' => $doc->id, 'user_id' => Auth::id(),
+                'action' => $resultado['valido'] ? 'approved' : 'returned',
+                'from_status' => 'enviado', 'to_status' => $estado, 'observations' => $resultado['observaciones'],
             ]);
         });
 
-        return redirect()
-            ->route('agente.revisiones.index', 'validados')
-            ->with('status', ucfirst($tipo)." {$doc->folio} validado correctamente.");
+        return redirect()->route('agente.revisiones.show', [$tipo, $id])
+            ->with('status', $tipo === 'pedimento' ? 'Análisis listo. Revisa los hallazgos y decide si apruebas o devuelves el pedimento.' : "Dictamen de IA: {$estado}.");
     }
 
-    public function devolver(Request $request, string $tipo, int $id): RedirectResponse
+    private function ultimoEvento(Pedimento $doc): ?DocumentEvent
+    {
+        return DocumentEvent::where('document_type', 'pedimento')->where('document_id', $doc->id)->latest('id')->first();
+    }
+
+    private function esDictamen(?DocumentEvent $ultimo): bool
+    {
+        return $ultimo && in_array($ultimo->action, ['ia_favorable', 'ia_con_hallazgos'], true);
+    }
+
+    public function resolverPedimento(Request $request, int $id): RedirectResponse
     {
         $data = $request->validate([
-            'observaciones_revision' => ['required', 'string', 'min:5', 'max:2000'],
-        ], [
-            'observaciones_revision.required' => 'Debes indicar observaciones para devolver el documento.',
+            'decision' => 'required|in:aprobar,devolver',
+            'mensaje' => 'nullable|required_if:decision,devolver|string|max:2000',
+            'dictamen_id' => 'nullable|required_if:decision,aprobar|integer',
+            'evento_id' => 'required_without:dictamen_id|integer|min:0',
         ]);
 
-        $doc = $this->resolve($tipo, $id);
-        abort_unless(in_array($doc->estatus, ['enviado', 'validado'], true), 422, 'No se puede devolver este documento.');
-        $previousStatus = $doc->estatus;
+        DB::transaction(function () use ($data, $id) {
+            $doc = Pedimento::visiblesPara(Auth::user())->lockForUpdate()->findOrFail($id);
+            $evento = $this->ultimoEvento($doc);
+            $dictamen = $this->esDictamen($evento) ? $evento : null;
+            $vigente = isset($data['dictamen_id'])
+                ? $dictamen && $dictamen->id === (int) $data['dictamen_id']
+                : ! $dictamen && ($evento?->id ?? 0) === (int) $data['evento_id'];
+            abort_unless($doc->estatus === 'enviado' && $vigente,
+                409, 'El expediente cambió. Abre de nuevo el pedimento y revisa el dictamen vigente.');
 
-        DB::transaction(function () use ($doc, $data, $previousStatus) {
+            $aprobado = $data['decision'] === 'aprobar';
+            $estado = $aprobado ? 'validado' : 'devuelto';
+            $mensaje = trim($data['mensaje'] ?? '');
+            $notas = ($mensaje !== '' ? "Mensaje del agente:\n{$mensaje}\n\n" : '').($dictamen ? "Hallazgos de IA:\n".$dictamen->observations : "Devolución manual sin dictamen de IA.");
             $doc->update([
-                'estatus' => 'devuelto',
-                'validado_at' => null,
-                'revisado_por' => Auth::id(),
-                'observaciones_revision' => $data['observaciones_revision'],
+                'estatus' => $estado, 'validado_at' => $aprobado ? now() : null,
+                'revisado_por' => Auth::id(), 'observaciones_revision' => $notas,
             ]);
-
             DocumentEvent::create([
-                'document_type' => $doc instanceof Pedimento ? 'pedimento' : ($doc instanceof Cove ? 'cove' : 'doda'),
-                'document_id' => $doc->id,
-                'user_id' => Auth::id(),
-                'action' => 'returned',
-                'from_status' => $previousStatus,
-                'to_status' => 'devuelto',
-                'observations' => $data['observaciones_revision'],
+                'document_type' => 'pedimento', 'document_id' => $id, 'user_id' => Auth::id(),
+                'action' => $aprobado ? 'approved' : 'returned', 'from_status' => 'enviado',
+                'to_status' => $estado, 'observations' => $notas,
             ]);
         });
 
-        return redirect()
-            ->route('agente.revisiones.index', 'pendientes')
-            ->with('status', ucfirst($tipo)." {$doc->folio} devuelto con observaciones.");
+        return redirect()->route('agente.revisiones.show', ['pedimento', $id])
+            ->with('status', $data['decision'] === 'aprobar' ? 'Pedimento aprobado.' : 'Pedimento devuelto al capturista con tus observaciones.');
     }
 
     private function collectDocuments(
